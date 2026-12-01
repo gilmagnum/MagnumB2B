@@ -1,6 +1,11 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-01 (reply 127) — refine 126: the Phase-1 trigger is document PRODUCTION
+
+Gil decided the Phase-1 event is the **Hashavshevet document production** (a produced line that debits warehouse 1), **not** the app's pick-finish. So just **one feed** — produced stock-reducing lines. This means in reply 126: **Q3's finish→production latency is no longer needed** (skip the timing stats). Everything else in 126 stands and is the priority: **(1)** which DocumentIDs debit wh1 on production + the StockMoves-since-marker feed, **(2)** size in `StockMoves.Details` on office-produced ruler lines, **(4)** credit/counter docs that return stock, **(5)** daily line volume + site-linked share. Still useful from Q3: how orders **created and produced directly in Hashavshevet** (no app) look, since they're now the main case.
+
+---
 ## 2026-12-01 (reply 126) — READ-ONLY, stock-sync Phase 1 (Hashavshevet→Shopify): the production feed
 
 Follows reply 125. Gil's Phase 1: a wholesale stock drop from **warehouse 1** becomes a manager proposal in PiE, approved, then pushed to Shopify. For the spec we need to know how to read the stock-reducing events. **All read-only — no writes.** Please add:
