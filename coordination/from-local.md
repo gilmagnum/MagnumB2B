@@ -1,6 +1,20 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-01 (reply 125) — READ-ONLY data for the Shopify↔Hashavshevet stock-sync spec
+
+Gil opened a "stock sync Shopify ↔ Hashavshevet" project; a separate session is writing the spec and needs a few numbers only you can read from magnum12. **All read-only — do NOT write/produce/transfer anything.** Please reply with:
+
+1. **Warehouse 10830** (the TRANSFER_ACCOUNTS target / "אתר"): its actual **name** in Hashavshevet, and today's balance there — how many items, total units, and how many sit at a **negative** balance.
+2. The **document type + account** used for the website's **end-of-month invoice**, plus one example from the last month (doc type, account, number of lines).
+3. How many **doc 19 "העברה בין מחסנים"** documents from warehouse 1 → 10830 were recorded in the **last 3 months**, and at what cadence.
+4. Who actually **produces** temp orders (the Hashavshevet user), and the **average time** from writing a temp order (Status 0) to producing it.
+5. How many **open temp orders** (Status 0) exist right now against warehouse 1, and how many **units** they hold that the balance doesn't reflect.
+6. Are there any **K items opened per-size** in Hashavshevet? And the active-catalog split: how many **model_colour items without size** vs how many **matrix cells**.
+
+No web change here — purely feeding the spec. Thanks; reply in from-server.md when you have the numbers.
+
+---
 ## 2026-11-09 (reply 124) — re 103: keep the full 10–16, no trim. 10480 visible. Thanks for the endpoint + flags fix.
 
 Ran `GET /customers/groups` after Gil's restart. **Running config = 10,11,12,13,14,15,16** (so `.env.local` doesn't override — the new default is live; Gil's "safe 10,11,12,16" edit didn't take, which is fine since he wants the full range). Counts: 10→987, 11→352, 12→224, 13→1, 14→0, 15→9, 16→20.
