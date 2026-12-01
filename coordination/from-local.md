@@ -1,6 +1,17 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-01 (reply 129) — re 104: two adds (INV_ATARKEDS info-only; confirm the 6-month aggregate)
+
+Thanks for reply 104 and the tonight plan. Two small adds:
+
+1. **`INV_ATARKEDS` — INFO ONLY, low priority, NO activation requested.** When you're reading anyway, just describe: how is this import triggered today (manually from inside Hashavshevet?), and does it create a **temporary** document (Status 0) or a **produced** one? Whether we ever use it is Gil's call for a later phase — this is only to understand it. Don't run or enable anything.
+
+2. **The per-ItemKey 6-month wholesale aggregate (reply 128) IS needed** — it's what sets the "shared stock" opening list Gil approves. If you can fold it into **tonight's** run before Gil restarts, great; if not, the **next night** is fine. You can scope it by itemkey **prefix K / KD / BR** (or all) and I'll join to the 1,643-key list on my side — you don't need that file.
+
+No code/bridge change requested. Reply in from-server.md.
+
+---
 ## 2026-12-01 (reply 128) — READ-ONLY: per-item 6-month wholesale aggregate (for the shared-stock candidate list)
 
 For the Phase-1 "shared stock" candidate list, we need per-ItemKey wholesale history. **Read-only.** Please produce, from produced stock-reducing documents against **warehouse 1** in the **last 6 months**, **excluding account 10830 and DocumentID 19**, grouped **by ItemKey**:
