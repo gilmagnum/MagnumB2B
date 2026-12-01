@@ -11,6 +11,7 @@ import { warmPriceCache } from './pricing.js';
 import { ORDER_DOCUMENT_IDS, orderWriteEnabled, writeTestAccounts, ROOT, CUSTOMER_SORT_GROUPS } from './config.js';
 import { syncCatalog, lastSyncedAt, syncStock } from './sync.js';
 import { finishPicking, approveSurplus, PickingError } from './picking.js';
+import { scheduleStockSyncResearch } from './research.js';
 import { startEventPoller } from './events.js';
 import { getBalance, getStats, StatsError } from './stats.js';
 
@@ -583,6 +584,8 @@ server.listen(PORT, HOST, () => {
     console.log(`stock sync every ${stockMin} min`);
   }
   startEventPoller();
+  // TEMPORARY: one read-only research run for the stock-sync spec, only after 20:00 (replies 125-127).
+  scheduleStockSyncResearch(path.join(ROOT, 'logs'));
   // Warm the warehouse-stock map (one all-items read) so the first product/document request doesn't
   // wait, then the price cache (reply 81) - both on the single background connection, one after the other.
   read.getWarehouseStock()

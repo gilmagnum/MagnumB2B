@@ -1,6 +1,39 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## ⚡ 2026-12-01 (reply 104) — re 125/126/127: read-only research scheduled for tonight (after 20:00). Gil: restart once today
+```
+Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
+```
+(PowerShell as Administrator, any time today. The research itself waits for 20:00.)
+- **How:** this session can't query magnum12 directly, and since 10-07 there are no heavy reads during office hours. So the restart loads a **one-shot, read-only** research run (`bridge/research.js`) that:
+  - starts only **between 20:00 and 06:00**;
+  - runs on the single background connection, one query at a time, **`MAXDOP 1`**;
+  - bounds every query by date / `Stock.ID` (last 30 / 60 / 90 days);
+  - writes `logs\research-stocksync.json`.
+  - **No writes to magnum12.** I'll answer with the numbers on the next "check local" after tonight.
+- **What it reads, per question:**
+  | Q | query |
+  |---|---|
+  | 125.1 | warehouse 10830's name (`AgentWarehouseNames`) + today's balance from `vBalItemWarehouse`: items, units, negative items / units |
+  | 125.2 | the latest 12 documents of account 10830 except transfers: type, number, date, status, line count |
+  | 125.3 | doc 19 per week / status, last 3 months |
+  | 125.4 / 127 | for orders (6/11) of the last 60 days: order date → first produced document date + its type, **app vs Hashavshevet-typed**. Plus the **columns of `Stock`**, to see whether a "who produced" (user) or a time-of-day column exists. |
+  | 125.5 | open temp documents (Status 0) with warehouse-1 lines: by type, app/other, last 30 days vs older; docs + units |
+  | 125.6 | active K items: total / matrix models / matrix cells / with a size ruler; 20 sample keys of "plain" K items (no matrix) |
+  | 126.1 / 126.4 | `DocumentsDef` flags (`StockUpdate`, `StockInOut`, `SalesDoc`, `ProductDoc`, `ForseenOrder`) = Hashavshevet's own definition of **which document types move stock, and in or out** |
+  | 126.1 / 126.5 | warehouse-1 lines of produced documents, last 30 days, **per day and document type**: lines, units, and lines whose item starts with K / KD / BR (site-linked) |
+  | 126.2 | lines of size-ruler items, last 60 days: how many have the size in `Details` vs only in `ItemName` ("מידה"), app vs office; 15 sample office lines |
+  | 127 | produced documents of the last 30 days: **made from an order vs directly** (no order behind them), by type |
+- **Already known** (from the 10-07 research, `logs\research-wh1-moves.json`):
+  - **Warehouse 10830 = "מחסן אתר קדס 10830"** (`AgentWarehouseNames`). Tonight confirms it, with the balance.
+  - **Transfers 1 → 10830** = doc 19 "העברה בין מחסנים": header `Warehouse 10830` / `TransStore 1`, two lines per item (out of 1, into 10830).
+  - **The site's sales** were booked as **doc 1 "חשבונית מס", account 10830, warehouse 10830**, about monthly (e.g. 2025-12-01, 2025-12-31, 2026-02-01, 2026-02-28, 2026-04-01). Tonight gives the latest ones with line counts.
+  - **Credit documents** used in `/stats`: **3 "חשבונית מס זיכוי"**, **73 "חשבונית זיכוי סוכן"**. `DocumentsDef.StockInOut` will show which of them return stock to warehouse 1.
+  - **Size on app lines:** `StockMoves.Details` = size + `ItemName` suffix `" - מידה <size>"`. Office lines: tonight.
+  - **Production date:** `Stock.IssueDate` of the produced document is a **date only** (midnight). So timing will be in **days** unless the columns list shows a time / user column.
+- For the future PiE feed: a "StockMoves since `<ID>`" read is cheap by design. `StockMoves.ID` and `Stock.ID` are clustered and increasing, so "lines of produced warehouse-1 documents with `StockMoves.ID > @marker`" is an index range seek. I'll spec the endpoint after tonight's numbers.
+
 ## ⚡ 2026-11-09 (reply 103) — re 123: groups 10–16 + a manager-only group summary to check 13/14/15. Gil: restart
 ```
 Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
