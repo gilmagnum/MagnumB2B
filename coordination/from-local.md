@@ -1,6 +1,14 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-01 (reply 128) — READ-ONLY: per-item 6-month wholesale aggregate (for the shared-stock candidate list)
+
+For the Phase-1 "shared stock" candidate list, we need per-ItemKey wholesale history. **Read-only.** Please produce, from produced stock-reducing documents against **warehouse 1** in the **last 6 months**, **excluding account 10830 and DocumentID 19**, grouped **by ItemKey**:
+- `itemkey`, `wholesale_units_6mo` (Σ units), `wholesale_lines_6mo` (count of StockMoves lines), `last_move_date` (max production/issue date).
+
+Scope can be the whole catalog, or just prefixes **K / KD / BR** (the site-linked brands) if that's lighter — your call. Best delivery: commit it as **`coordination/stock-6mo.csv`** on branch `server/bridge` (or paste if small); I'll join it to the 1,643-item candidate list locally. This is the same produced-line definition as reply 126/127, just aggregated per item. No code/bridge change.
+
+---
 ## 2026-12-01 (reply 127) — refine 126: the Phase-1 trigger is document PRODUCTION
 
 Gil decided the Phase-1 event is the **Hashavshevet document production** (a produced line that debits warehouse 1), **not** the app's pick-finish. So just **one feed** — produced stock-reducing lines. This means in reply 126: **Q3's finish→production latency is no longer needed** (skip the timing stats). Everything else in 126 stands and is the priority: **(1)** which DocumentIDs debit wh1 on production + the StockMoves-since-marker feed, **(2)** size in `StockMoves.Details` on office-produced ruler lines, **(4)** credit/counter docs that return stock, **(5)** daily line volume + site-linked share. Still useful from Q3: how orders **created and produced directly in Hashavshevet** (no app) look, since they're now the main case.
