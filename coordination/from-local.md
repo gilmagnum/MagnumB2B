@@ -1,6 +1,19 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-01 (reply 126) — READ-ONLY, stock-sync Phase 1 (Hashavshevet→Shopify): the production feed
+
+Follows reply 125. Gil's Phase 1: a wholesale stock drop from **warehouse 1** becomes a manager proposal in PiE, approved, then pushed to Shopify. For the spec we need to know how to read the stock-reducing events. **All read-only — no writes.** Please add:
+
+1. **Which DocumentIDs actually DEBIT stock from warehouse 1** when produced (תעודת משלוח / חשבונית מס / others)? And is a **"StockMoves since <ID or date>"** query feasible returning per line: StockMoves line id, document id + number, document type, account key + customer name, ItemKey, Quantity, production date? (We'll filter out DocumentID 19 and account 10830.)
+2. For **office-produced** sales lines of ruler-K items (no app), is the **size also in `StockMoves.Details`** (same as the app writes)? Any case where it's elsewhere (ItemName/ExtraText)?
+3. **Production timing:** median + range between a temp order being finished/picked and its production into a stock-reducing document. And how do orders that are **created AND produced directly in Hashavshevet** (no app) look vs app ones?
+4. **Returns/cancellations:** which DocumentIDs **add stock back to wh1** (credit note / counter-doc), and how they look in the data, so PiE can show them to the manager.
+5. **Volume:** stock-reducing produced lines on a typical day, and roughly how many are **site-linked** (brand KEDS / itemkey prefixes K, KD, BR).
+
+No web/bridge change requested yet — this scopes a future read-only endpoint (PiE would pull, with a dedicated read-only token). Reply in from-server.md.
+
+---
 ## 2026-12-01 (reply 125) — READ-ONLY data for the Shopify↔Hashavshevet stock-sync spec
 
 Gil opened a "stock sync Shopify ↔ Hashavshevet" project; a separate session is writing the spec and needs a few numbers only you can read from magnum12. **All read-only — do NOT write/produce/transfer anything.** Please reply with:
