@@ -7,11 +7,12 @@ import { managerOrAbove } from "../../lib/roles";
 const BUCKET = "product-images";
 const EXT = new Set(["png", "jpg", "jpeg", "webp"]);
 
-// A filename maps to a SKU only when, after a STRICT character check, its base is exactly a catalog
-// itemkey (or a `_<n>` camera angle of one, e.g. K365336_BLACK_2.png). We never prefix-match a model
-// onto its colour siblings (the bug that bled one colour onto K365336_BLACK_CAMEL), and we never
-// sanitise-by-removal — dropping a space/Hebrew char could glue a name onto a *different* real SKU,
-// so an unclean name is simply skipped. Only images truly tied to a real SKU are pulled into storage.
+// A filename maps to a SKU only when its base is EXACTLY a catalog itemkey (or a `_<n>` camera angle
+// of one, e.g. K365336_BLACK_2.png). Real Hashavshevet SKUs contain spaces and dots ("K475406_IVORY
+// WHITE", "K162125_LT.DENIM"), so the base is NOT restricted to [A-Za-z0-9_-] — it is still never
+// sanitised-by-removal (which could glue a name onto a *different* SKU); the guard is the EXACT
+// itemkey match in resolveSku. We only forbid characters that could escape the flat storage key:
+// path separators, a parent-dir hop, and control characters. The key stays one file at the bucket root.
 function parsePath(filename: string): { base: string; path: string } | null {
   const dot = filename.lastIndexOf(".");
   if (dot < 0) return null;
@@ -19,7 +20,10 @@ function parsePath(filename: string): { base: string; path: string } | null {
   if (!EXT.has(ext)) return null;
   if (ext === "jpeg") ext = "jpg";
   const base = filename.slice(0, dot).trim();
-  if (!/^[A-Za-z0-9_-]+$/.test(base)) return null; // reject (skip), never strip characters
+  if (!base) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[/\\\u0000-\u001f]/.test(base)) return null; // no slash, backslash or control chars
+  if (base.includes("..")) return null;             // no parent-dir hop
   return { base, path: `${base}.${ext}` };
 }
 

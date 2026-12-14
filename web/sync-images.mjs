@@ -90,8 +90,12 @@ for (const f of files) {
 let uploaded = 0, itemsUpdated = 0;
 for (const [base, groupFiles] of groups) {
   const targets = resolve(base);
+  // Cover = the base file "<base>.<ext>" (no _<n> angle). Put it first so urls[0] (image_url) is it;
+  // sort order can't be trusted (collation puts "<base>_1" before "<base>").
+  const coverIdx = groupFiles.findIndex((f) => basename(f, extname(f)).trim() === base);
+  const files = coverIdx > 0 ? [groupFiles[coverIdx], ...groupFiles.filter((_, i) => i !== coverIdx)] : groupFiles;
   const urls = [];
-  for (const f of groupFiles) {                 // first file = primary, rest = secondary angles
+  for (const f of files) {                      // first file = primary (cover), rest = secondary angles
     const ext = extname(f).toLowerCase();
     const path = `${basename(f, extname(f)).trim()}${ext}`;
     if (dry) {

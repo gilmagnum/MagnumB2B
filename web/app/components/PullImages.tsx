@@ -27,14 +27,22 @@ export default function PullImages() {
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (!imgs.length) { setRes({ updated: 0, unmatched: [], errors: ["לא נמצאו קבצי תמונה בתיקייה"] }); return; }
 
-    // Group by base SKU, stripping only a trailing _<number> angle; first file of a group = primary.
-    const byKey = new Map<string, Row[]>();
+    // Group by base SKU, stripping only a trailing _<number> angle. The PRIMARY (cover) is the base
+    // file "<sku>.<ext>" (no number); the numbered angles follow. We can't rely on sort order for
+    // this — locale/numeric collation sorts "<sku>_1.png" BEFORE "<sku>.png", which would make the
+    // angle the cover. So pick the base file explicitly, and process it first.
+    const stem = (f: File) => f.name.replace(/\.[^.]+$/, "");
+    const byKey = new Map<string, File[]>();
     for (const file of imgs) {
-      const base = file.name.replace(/\.[^.]+$/, "").replace(/_\d+$/, "");
-      const arr = byKey.get(base) ?? byKey.set(base, []).get(base)!;
-      arr.push({ file, sku: base, primary: arr.length === 0 });
+      const base = stem(file).replace(/_\d+$/, "");
+      (byKey.get(base) ?? byKey.set(base, []).get(base)!).push(file);
     }
-    const rows = [...byKey.values()].flat();
+    const rows: Row[] = [];
+    for (const [sku, files] of byKey) {
+      const baseIdx = files.findIndex((f) => stem(f) === sku); // the "<sku>.<ext>" cover, if present
+      const ordered = baseIdx > 0 ? [files[baseIdx], ...files.filter((_, i) => i !== baseIdx)] : files;
+      ordered.forEach((file, i) => rows.push({ file, sku, primary: i === 0 }));
+    }
 
     setBusy(true); setRes(null); setProg({ done: 0, total: rows.length });
     const sb = supabaseBrowser();

@@ -48,6 +48,46 @@ export async function uploadProductImageAction(_prev: Res, formData: FormData): 
   }
 }
 
+const baseUrl = (u: string) => (u ?? "").split("?")[0];
+
+// Make an existing gallery image the MAIN one (manager+). Reorders images[] so it is first and sets
+// image_url to it. Only an image already in the item's own gallery is accepted.
+export async function setMainImageAction(itemkeyRaw: string, url: string): Promise<Res> {
+  const me = await getProfile().catch(() => null);
+  if (!me || !managerOrAbove(me.role)) return { error: "אין הרשאה" };
+  const itemkey = String(itemkeyRaw ?? "").trim();
+  if (!itemkey || !url) return { error: "חסר מק״ט או תמונה" };
+  const admin = supabaseAdmin();
+  const { data: cur } = await admin.from("items").select("image_url, images").eq("itemkey", itemkey).maybeSingle();
+  if (!cur) return { error: "הפריט לא נמצא" };
+  const imgs = ((cur.images as string[] | null) ?? (cur.image_url ? [cur.image_url as string] : []));
+  const match = imgs.find((u) => baseUrl(u) === baseUrl(url));
+  if (!match) return { error: "התמונה אינה בגלריית המוצר" };
+  const rest = imgs.filter((u) => baseUrl(u) !== baseUrl(match));
+  await admin.from("items").update({ image_url: match, images: [match, ...rest] }).eq("itemkey", itemkey);
+  revalidatePath(`/product/${itemkey}`);
+  return { ok: true, url: match };
+}
+
+// Remove an image from a product's gallery (manager+). If it was the main, the next image becomes
+// main. The storage object is left in place (it may be shared), only the item's reference is removed.
+export async function deleteImageAction(itemkeyRaw: string, url: string): Promise<Res> {
+  const me = await getProfile().catch(() => null);
+  if (!me || !managerOrAbove(me.role)) return { error: "אין הרשאה" };
+  const itemkey = String(itemkeyRaw ?? "").trim();
+  if (!itemkey || !url) return { error: "חסר מק״ט או תמונה" };
+  const admin = supabaseAdmin();
+  const { data: cur } = await admin.from("items").select("image_url, images").eq("itemkey", itemkey).maybeSingle();
+  if (!cur) return { error: "הפריט לא נמצא" };
+  const imgs = ((cur.images as string[] | null) ?? (cur.image_url ? [cur.image_url as string] : []));
+  const kept = imgs.filter((u) => baseUrl(u) !== baseUrl(url));
+  const wasMain = baseUrl((cur.image_url as string) ?? "") === baseUrl(url);
+  const newMain = wasMain ? (kept[0] ?? null) : ((cur.image_url as string | null) ?? null);
+  await admin.from("items").update({ images: kept, image_url: newMain }).eq("itemkey", itemkey);
+  revalidatePath(`/product/${itemkey}`);
+  return { ok: true, url: newMain ?? "" };
+}
+
 // Set a category's representative image (manager+), stored as an override in app_settings.
 export async function setCategoryImageAction(_prev: Res, formData: FormData): Promise<Res> {
   const me = await getProfile().catch(() => null);

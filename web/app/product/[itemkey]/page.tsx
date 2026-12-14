@@ -4,7 +4,7 @@ import { bridge, type Item, type MatrixCell } from "../../../lib/bridge";
 import { useCart, type Unit } from "../../../lib/useCart";
 import { useOrderContext } from "../../../lib/useOrderContext";
 import { useRole } from "../../../lib/useRole";
-import { canSeeStock } from "../../../lib/roles";
+import { canSeeStock, managerOrAbove } from "../../../lib/roles";
 import { colorHex, textOn } from "../../../lib/colorName";
 import { getColorOverrides } from "../../../lib/colorOverrides";
 import { supabaseBrowser } from "../../../lib/supabase/browser";
@@ -12,19 +12,22 @@ import type { CatalogItem } from "../../../lib/supabase";
 import AddToCart from "../../components/AddToCart";
 import StockLine from "../../components/StockLine";
 import ImageUploader from "../../components/ImageUploader";
+import { setMainImageAction, deleteImageAction } from "../../catalog/image-actions";
 
 export default function ProductPage({ params }: { params: Promise<{ itemkey: string }> }) {
   const { itemkey } = use(params);
   const key = decodeURIComponent(itemkey);
   const { ctx } = useOrderContext();
   const { lines: cartLines } = useCart();
-  const showStock = canSeeStock(useRole());
+  const role = useRole();
+  const showStock = canSeeStock(role);
   const [cat, setCat] = useState<CatalogItem | null>(null);
   const [catLoading, setCatLoading] = useState(true);
   const [item, setItem] = useState<Item | null>(null);
   const [bridgeErr, setBridgeErr] = useState(false);
   const [finalPrice, setFinalPrice] = useState<number | null>(null);
   const [activeImg, setActiveImg] = useState(0);
+  const [imgBusy, setImgBusy] = useState(false);
   const [rulerSizes, setRulerSizes] = useState<string[]>([]);
   const [colorOv, setColorOv] = useState<Record<string, string>>({});
   useEffect(() => { getColorOverrides().then(setColorOv).catch(() => {}); }, []);
@@ -141,6 +144,25 @@ export default function ProductPage({ params }: { params: Promise<{ itemkey: str
   const gallery = (cat.images && cat.images.length ? cat.images : (cat.image_url ? [cat.image_url] : []));
   const mainImg = gallery[activeImg] ?? gallery[0];
 
+  // Manager gallery controls: pick the cover, or remove an image.
+  const isManager = managerOrAbove(role);
+  const baseUrl = (u: string) => (u ?? "").split("?")[0];
+  const setMain = async (url: string) => {
+    setImgBusy(true);
+    const res = await setMainImageAction(key, url);
+    setImgBusy(false);
+    if (res.ok) { setCat((c) => (c ? { ...c, image_url: url, images: [url, ...gallery.filter((u) => baseUrl(u) !== baseUrl(url))] } : c)); setActiveImg(0); }
+    else window.alert(res.error ?? "שגיאה");
+  };
+  const delImg = async (url: string) => {
+    if (!window.confirm("להסיר את התמונה מהמוצר?")) return;
+    setImgBusy(true);
+    const res = await deleteImageAction(key, url);
+    setImgBusy(false);
+    if (res.ok) { const kept = gallery.filter((u) => baseUrl(u) !== baseUrl(url)); setCat((c) => (c ? { ...c, images: kept, image_url: res.url || kept[0] || null } : c)); setActiveImg(0); }
+    else window.alert(res.error ?? "שגיאה");
+  };
+
   // Each spec on its own line.
   const fields: [string, string | number | null | undefined][] = [
     ["מק״ט", cat.itemkey],
@@ -161,13 +183,24 @@ export default function ProductPage({ params }: { params: Promise<{ itemkey: str
           ? // eslint-disable-next-line @next/next/no-img-element
             <img src={mainImg} alt={name} className="img-square" style={{ border: "1px solid var(--border)" }} />
           : <div style={{ aspectRatio: "1 / 1", background: "var(--surface-muted)", borderRadius: "var(--radius-sm)", display: "grid", placeItems: "center", color: "var(--ink-muted)" }}>אין תמונה</div>}
-        {gallery.length > 1 && (
-          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-            {gallery.map((g, i) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={i} src={g} alt="" onClick={() => setActiveImg(i)}
-                style={{ width: 60, height: 60, objectFit: "contain", borderRadius: 8, cursor: "pointer", background: "var(--surface-muted)", border: i === activeImg ? "2px solid var(--brand)" : "1px solid var(--border)" }} />
-            ))}
+        {(gallery.length > 1 || (isManager && gallery.length > 0)) && (
+          <div style={{ display: "flex", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
+            {gallery.map((g, i) => {
+              const isCover = baseUrl(g) === baseUrl(gallery[0]);
+              return (
+                <div key={g} style={{ display: "grid", gap: 4, justifyItems: "center" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={g} alt="" onClick={() => setActiveImg(i)}
+                    style={{ width: 60, height: 60, objectFit: "contain", borderRadius: 8, cursor: "pointer", background: "var(--surface-muted)", border: isCover ? "2px solid var(--ok)" : i === activeImg ? "2px solid var(--brand)" : "1px solid var(--border)" }} />
+                  {isManager && (
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button type="button" disabled={imgBusy || isCover} onClick={() => setMain(g)} className="btn btn-sm" style={{ padding: "2px 8px", fontSize: 11 }} title="עדכן כתמונה ראשית">ראשי</button>
+                      <button type="button" disabled={imgBusy} onClick={() => delImg(g)} className="btn btn-sm" style={{ padding: "2px 8px", fontSize: 11, color: "var(--danger)" }} title="מחק תמונה">מחק</button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
         <ImageUploader kind="product" id={key} onDone={(url) => {
