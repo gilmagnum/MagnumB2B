@@ -64,7 +64,8 @@ export async function setMainImageAction(itemkeyRaw: string, url: string): Promi
   const match = imgs.find((u) => baseUrl(u) === baseUrl(url));
   if (!match) return { error: "התמונה אינה בגלריית המוצר" };
   const rest = imgs.filter((u) => baseUrl(u) !== baseUrl(match));
-  await admin.from("items").update({ image_url: match, images: [match, ...rest] }).eq("itemkey", itemkey);
+  const { error } = await admin.from("items").update({ image_url: match, images: [match, ...rest] }).eq("itemkey", itemkey);
+  if (error) return { error: error.message };
   revalidatePath(`/product/${itemkey}`);
   return { ok: true, url: match };
 }
@@ -83,7 +84,8 @@ export async function deleteImageAction(itemkeyRaw: string, url: string): Promis
   const kept = imgs.filter((u) => baseUrl(u) !== baseUrl(url));
   const wasMain = baseUrl((cur.image_url as string) ?? "") === baseUrl(url);
   const newMain = wasMain ? (kept[0] ?? null) : ((cur.image_url as string | null) ?? null);
-  await admin.from("items").update({ images: kept, image_url: newMain }).eq("itemkey", itemkey);
+  const { error } = await admin.from("items").update({ images: kept, image_url: newMain }).eq("itemkey", itemkey);
+  if (error) return { error: error.message };
   revalidatePath(`/product/${itemkey}`);
   return { ok: true, url: newMain ?? "" };
 }
