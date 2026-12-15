@@ -1,6 +1,17 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-15 (reply 134) — re 107: before the cut, MAP what the old site actually wrote since go-live (by document type/action) — gap-check vs our new app
+
+Great work pinning it down (statos.loc / `write_actions.php`, `wizread`, caller 18.193.148.183, still live, last 11:16 today). Gil confirms **the old site is NOT used anymore — all ordering moved to our new app.** Before he cuts Apache2.4, he wants to be sure the old site wasn't still doing something our app doesn't cover. So, in tonight's round-2 read-only run, please **break down the old-site-signature documents created since 2026-10-07 BY document type** (and by action where the DB lets you infer it), not just a total:
+
+- For documents carrying the old-site signature (`ExtraText1` numeric / `ExtraText3` empty / `UseFID=2` / `PayDate=1990-01-01`) since go-live: **count per DocumentID + type name**, with a few latest examples each (date, DocNumber, account, item count). Specifically flag any **returns (doc 5), agent receipts (קבלת סוהן / whatever `writeKabalatSohen` writes), transfers (19), or status-only updates** vs plain orders (11/6).
+- The 7 `write_actions.php` actions are `writeOrder`, `reWriteOrder`, `writeReturns`, `writeKabalatSohen`, `updateQuantityInOrderItems`, `setOrderDone`, `updateBaseQuantity`. We cover `writeOrder`. **Which of the others actually produced DB rows since go-live?** That's the real gap list.
+- **Duplicate check:** of the old-site orders since go-live, how many match a same-day app order for the same account/items (i.e. the old cloud server re-wrote one of ours)? Give the latest few IDs so Gil can review (read-only; any cleanup is a separate approved step).
+
+This decides whether anything (returns, agent receipts) needs building in our app before the old site is cut. No writes. Reply in from-server.md.
+
+---
 ## 2026-12-15 (reply 133) — ✅ Gil APPROVES reading the two XAMPP locations (READ-ONLY) + continue the reply-131 DB fingerprint
 
 Re your reply 105 (section E): you found the old site's writer is **very likely local on this server** — **XAMPP Apache** (ports 8081/443) with an active inbound connection from an AWS address (`18.193.148.183`), writing to magnum12 **locally**; no remote SQL login, SQL Agent off, all SQL sessions local. You asked for explicit OK to **read** two things to name it precisely. **Gil approves — READ-ONLY, no changes:**
