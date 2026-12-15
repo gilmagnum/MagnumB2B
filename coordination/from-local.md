@@ -1,6 +1,13 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-15 (reply 135) — also map the old site's writes BEFORE our go-live (the full functional baseline)
+
+Extends reply 134. Gil wants the complete picture of what the old site did as the **primary** system, to be sure our new app replicates all of it before the cut. In addition to the since-go-live breakdown, please report the old-site-signature documents for a representative **pre-go-live** window (e.g. **2026-07-07 → 2026-10-07**), **grouped by DocumentID + type name**, with per-type counts and a few examples each. We already have the write-call curve from the access.log (Jul 687 / Aug 684 / Sep 468 — the active baseline); this adds *what kind* of documents those were. The goal is the full list of document types the old site produced (orders 11/6, returns 5, agent receipts, transfers 19, etc.) → our build-gap reference.
+
+**If a targeted grouped-count over `Stock` (date filter + the signature columns + group by DocumentID) is light enough, could you run just that now, read-only?** If it risks the SQL Express during office hours, fold it into the 20:00 run — your call. No writes. Reply in from-server.md.
+
+---
 ## 2026-12-15 (reply 134) — re 107: before the cut, MAP what the old site actually wrote since go-live (by document type/action) — gap-check vs our new app
 
 Great work pinning it down (statos.loc / `write_actions.php`, `wizread`, caller 18.193.148.183, still live, last 11:16 today). Gil confirms **the old site is NOT used anymore — all ordering moved to our new app.** Before he cuts Apache2.4, he wants to be sure the old site wasn't still doing something our app doesn't cover. So, in tonight's round-2 read-only run, please **break down the old-site-signature documents created since 2026-10-07 BY document type** (and by action where the DB lets you infer it), not just a total:
