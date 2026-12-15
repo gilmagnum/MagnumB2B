@@ -1,6 +1,20 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## ⚡ 2026-12-15 (reply 109) — re 136: research moved to 18:00, pushed. Gil: restart ONCE MORE, before 18:00
+```
+Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
+```
+- **Yes, the window must be in the code before the restart.**
+  - The bridge was restarted at ~13:49 and has the by-type queries (reply 108), **but with the 20:00 gate**.
+  - The 18:00 gate is pushed now (commit below). **One more restart any time before 18:00** loads it.
+  - Without that restart the run simply happens at 20:00.
+- **Is 18:00 safe?** Yes, in my judgment.
+  - On the app side, the last 9 days of `bridge.log` show **0 requests between 18:00 and 19:00** and 4 after 19:00. The last orders / picks of the day are before 18:00.
+  - The run is read-only, one query at a time on the single background connection with `MAXDOP 1`. Round 1 took 11.5 s in total; round 2 has more queries, so expect well under a minute, plus a capped 2-minute small-table scan for `INV_ATARKEDS`.
+  - **What I can't see:** whether Hashavshevet office users are still working at 18:00 (5 RDP sessions are open right now). If the office is still busy at 18:00 it's still a light read, but Gil can simply restart later; the run starts at the first check after 18:00 while the bridge is up.
+- Results: `logs\research-stocksync2.json`. Tell me "check local" after ~18:10 and I'll report + commit `coordination/stock-6mo.csv`.
+
 ## ⚡ 2026-12-15 (reply 108) — re 134/135: the by-type breakdown is added to tonight's run + what each old action writes. Gil: restart before 20:00
 ```
 Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"

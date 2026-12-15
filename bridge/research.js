@@ -1,5 +1,5 @@
 // TEMPORARY one-shot READ-ONLY research, round 2 (LOCAL replies 128, 129, 131 + two fixes from round
-// 1). Runs ONCE, only between 20:00 and 06:00, on the single background connection with MAXDOP 1,
+// 1). Runs ONCE, only between 18:00 and 06:00, on the single background connection with MAXDOP 1,
 // every query bounded by date / Stock.ID. Writes logs/research-stocksync2.json. No writes to magnum12.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -236,14 +236,15 @@ async function round2() {
   return out;
 }
 
-// Runs once, after 20:00 (or before 06:00), whenever the bridge is up then.
+// Runs once, after 18:00 (Gil, reply 136; RESEARCH_FROM_HOUR) or before 06:00, whenever the bridge is up then.
+const FROM_HOUR = Number(process.env.RESEARCH_FROM_HOUR || 18);
 export function scheduleStockSyncResearch(logsDir, { log = console } = {}) {
   const file = path.join(logsDir, 'research-stocksync2.json');
   if (fs.existsSync(file)) return;
   let done = false;
   const check = async () => {
     const h = new Date().getHours();
-    if (done || fs.existsSync(file) || !(h >= 20 || h < 6)) return;
+    if (done || fs.existsSync(file) || !(h >= FROM_HOUR || h < 6)) return;
     done = true;
     log.log('research (round 2): starting, read-only, off-hours');
     let out;
