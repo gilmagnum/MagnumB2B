@@ -136,26 +136,37 @@ export default function CartPage() {
         clientRef,
         lines: lines.map((l) => ({ itemkey: l.itemkey, qty: l.qty, unit: l.unit, price: priceOf(l.itemkey, l.unit, l.unitPrice), size: l.sizeLabel || undefined })),
       });
-      setMsg(`ההזמנה נשלחה ✓ מספר הזמנה: ${res.stockId}`);
-      // Save a backup copy of the order (the original, as ordered) + clear any draft.
-      saveAppOrder({
-        accountKey: ctx.accountKey, customerName: ctx.customerName, orderKind: ctx.orderKind, stockId: res.stockId,
-        lines: lines.map((l) => ({ itemkey: l.itemkey, title: l.title, qty: l.qty, unit: l.unit, sizeLabel: l.sizeLabel, packSize: l.packSize, unitPrice: priceOf(l.itemkey, l.unit, l.unitPrice) })),
-        totals: { total },
-      }).catch(() => {});
+      if (res.duplicate) {
+        // The bridge recognised this clientRef as already written (a resend of an order that
+        // had in fact landed). Don't save a second backup or fire another notification — the
+        // managers were already alerted on the first write. A note typed on this retry is NOT
+        // added to the existing document.
+        setMsg(`ההזמנה כבר נקלטה קודם (מספר הזמנה: ${res.stockId}). אם הוספת הערה כעת — היא לא נוספה למסמך הקיים.`);
+      } else {
+        setMsg(`ההזמנה נשלחה ✓ מספר הזמנה: ${res.stockId}`);
+        // Save a backup copy of the order (the original, as ordered).
+        saveAppOrder({
+          accountKey: ctx.accountKey, customerName: ctx.customerName, orderKind: ctx.orderKind, stockId: res.stockId,
+          lines: lines.map((l) => ({ itemkey: l.itemkey, title: l.title, qty: l.qty, unit: l.unit, sizeLabel: l.sizeLabel, packSize: l.packSize, unitPrice: priceOf(l.itemkey, l.unit, l.unitPrice) })),
+          totals: { total },
+        }).catch(() => {});
+        // Fire a push event (new order) — best-effort.
+        fetch("/api/push/event", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            key: ctx.orderKind === "picking" ? "order_picking" : "order_future",
+            context: { customerName: ctx.customerName, ref: String(res.stockId) },
+          }),
+        }).catch(() => {});
+      }
       deleteDraft(ctx.accountKey).catch(() => {});
-      // Fire a push event (new order) — best-effort.
-      fetch("/api/push/event", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          key: ctx.orderKind === "picking" ? "order_picking" : "order_future",
-          context: { customerName: ctx.customerName, ref: String(res.stockId) },
-        }),
-      }).catch(() => {});
       clearOrderRef(); // order landed — the next order (even an identical one) gets a fresh ref
       clear(); setDraft(null); setNote("");
     } catch (e) {
-      setMsg("שגיאה בשליחה (ייתכן שהגשר עדיין לא מחובר): " + (e as Error).message);
+      // A "fetch failed" here is ambiguous — the order MAY already have been written. Resending the
+      // SAME cart reuses the idempotency ref so it can't duplicate; changing the cart first mints a
+      // new ref and could write a second order.
+      setMsg("שגיאה בשליחה — ייתכן שההזמנה נקלטה. שלח שוב בלי לשנות את העגלה, או בדוק ב„מסמכים” לפני שינוי. (" + (e as Error).message + ")");
     } finally {
       setBusy(false);
     }

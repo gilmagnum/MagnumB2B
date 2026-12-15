@@ -100,8 +100,10 @@ export const bridge = {
   // Bulk pricing (≤500 items) for the catalog grid when a customer is entered.
   prices: (accountKey: string, items: { itemkey: string; qty?: number }[]) =>
     call<PriceResult[]>(`/prices`, { method: "POST", body: JSON.stringify({ account: accountKey, items }) }),
+  // duplicate=true (+ status) when the bridge recognised the clientRef as already written —
+  // stockId is then the existing order's id (no second document was created).
   createOrder: (order: NewOrder) =>
-    call<{ stockId: number }>(`/orders`, { method: "POST", body: JSON.stringify(order) }),
+    call<{ stockId: number; duplicate?: boolean; status?: string }>(`/orders`, { method: "POST", body: JSON.stringify(order) }),
   // Documents list. agentId 0 => all (admin); else the agent's customers.
   documents: (agentId: number, opts: { status?: string; q?: string; limit?: number; from?: string; to?: string } = {}) => {
     const p = new URLSearchParams({ agent: String(agentId) });
