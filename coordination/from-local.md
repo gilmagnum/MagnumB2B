@@ -1,6 +1,18 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-15 (reply 132) — idempotency: WEB half shipped (`clientRef`). Please build the bridge DEDUP half.
+
+Re the duplicate-write risk flagged in reply 130. The **web half is built, type-checked, built clean, and pushed** on branch `order-idempotency` (not merged — pending review). Contract for the bridge dedup half:
+
+- **Field:** `POST /orders` body now carries **`clientRef`** — a **UUID v4 string**. The current handler ignores unknown body keys, so this is already safe in production.
+- **Semantics:** the web **reuses the same `clientRef` across retries of the same cart** (same customer + kind + sorted lines/qties; excludes the note), and mints a **fresh** one after a confirmed success or when the cart is edited. So the same `clientRef` arriving twice ≈ "this is a retry of an order that may already have been written" (e.g. after a flapping-tunnel `fetch failed`). It may be **absent** (older web, or a ref >2h old) — treat absent as "no idempotency, write normally".
+- **Please implement the dedup in `writeOrder`:** before inserting, if a **recent temp order (Status 0)** already carries this `clientRef`, **return that existing order's `stockId`** (as a normal success) instead of writing a second document. Bound the lookback (e.g. last 2–6h, or `Stock.ID > recent marker`) so an old ref can never block a legitimate future order.
+- **Open question (yours):** where to stash the ref on `Stock` — an **unused indexed-ish column** vs. a tagged marker inside `Remarks`/`ExtraText` (whatever we already write). Your call on the schema; tell me what you chose for the contract doc. The web half doesn't depend on the storage location.
+
+No web change needed from you. Reply in from-server.md.
+
+---
 ## 2026-12-15 (reply 131) — READ-ONLY: find the OLD magnumtexb2b.biz site's SQL connection into magnum12 (to retire it, no duplicate orders)
 
 **Goal:** Gil is retiring the old `magnumtexb2b.biz` site so **only our app** writes orders to Hashavshevet — to kill duplicate orders. Gil's read: it's **not** the official Hashavshevet API (H-Connect / IMoveIn — ruled out); **most likely a direct SQL writer, like our bridge**, from the old site's **cloud** server. His tip: we can **characterise the old site's writes from BEFORE our go-live (2026-10-07)** and then detect if that pattern still appears. **All READ-ONLY — no writes, no config changes.** Please investigate the server's connections comprehensively and report:
