@@ -1,12 +1,12 @@
-// TEMPORARY one-shot READ-ONLY research for the stock-sync spec (LOCAL replies 125-127). Runs ONCE,
-// only between 20:00 and 06:00 (office idle - the no-heavy-research rule of 10-07), on the single
-// background connection with MAXDOP 1, every query bounded by date / Stock.ID. Writes
-// logs/research-stocksync.json. No writes to magnum12.
+// TEMPORARY one-shot READ-ONLY research, round 2 (LOCAL replies 128, 129, 131 + two fixes from round
+// 1). Runs ONCE, only between 20:00 and 06:00, on the single background connection with MAXDOP 1,
+// every query bounded by date / Stock.ID. Writes logs/research-stocksync2.json. No writes to magnum12.
 import fs from 'node:fs';
 import path from 'node:path';
 import { query } from './db.js';
 
 const APP = "N'הזמנת אפליקציה'";
+const GO_LIVE = "'20261007'";
 const bg = async (text, params = {}) => {
   const t = Date.now();
   try {
@@ -16,116 +16,164 @@ const bg = async (text, params = {}) => {
     return { ms: Date.now() - t, error: err.message };
   }
 };
+// For catalog/DMV reads that may be denied or don't take a query hint.
+const plain = async (text) => {
+  const t = Date.now();
+  try {
+    return { ms: Date.now() - t, rows: await query(text, {}, 'bg') };
+  } catch (err) {
+    return { ms: Date.now() - t, error: err.message };
+  }
+};
 
-async function stockSync() {
+async function round2() {
   const started = Date.now();
   const out = {};
-  out.docDefs = await bg('SELECT DocumentID, DocName, StockUpdate, StockInOut, SalesDoc, ProductDoc, ForseenOrder FROM DocumentsDef');
-  out.columns = await bg(
-    `SELECT OBJECT_NAME(c.object_id) AS tbl, c.name, t.name AS type FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
-     WHERE c.object_id IN (OBJECT_ID('Stock'), OBJECT_ID('StockMoves'))`,
-  );
-  const bounds = await bg(
+  const b = (await bg(
     `SELECT (SELECT MIN(ID) FROM Stock WHERE IssueDate >= DATEADD(day, -30, CAST(GETDATE() AS date))) AS min30,
-            (SELECT MIN(ID) FROM Stock WHERE IssueDate >= DATEADD(day, -60, CAST(GETDATE() AS date))) AS min60,
-            (SELECT MIN(ID) FROM Stock WHERE IssueDate >= DATEADD(day, -90, CAST(GETDATE() AS date))) AS min90`,
-  );
-  out.bounds = bounds;
-  const b = bounds.rows?.[0] ?? {};
+            (SELECT MIN(ID) FROM Stock WHERE IssueDate >= DATEADD(month, -6, CAST(GETDATE() AS date))) AS min180,
+            (SELECT MIN(ID) FROM Stock WHERE IssueDate >= '20260808') AS minPre,
+            (SELECT MIN(ID) FROM Stock WHERE IssueDate >= ${GO_LIVE}) AS minLive`,
+  )).rows?.[0] ?? {};
+  out.bounds = b;
   const min30 = Number(b.min30) || 2147483647;
-  const min60 = Number(b.min60) || 2147483647;
+  const min180 = Number(b.min180) || 2147483647;
+  const minPre = Number(b.minPre) || 2147483647;
 
-  // 125.1 warehouse 10830: name + today's balance
-  out.wh10830Name = await bg('SELECT NameID, Name FROM AgentWarehouseNames WHERE NameID = 10830');
-  out.wh10830Balance = await bg(
-    `SELECT COUNT(*) AS items, SUM(ITEMWARHBAL) AS units, SUM(CASE WHEN ITEMWARHBAL < 0 THEN 1 ELSE 0 END) AS negativeItems,
-            SUM(CASE WHEN ITEMWARHBAL < 0 THEN ITEMWARHBAL ELSE 0 END) AS negativeUnits,
-            SUM(CASE WHEN ITEMWARHBAL > 0 THEN 1 ELSE 0 END) AS positiveItems
-     FROM vBalItemWarehouse WHERE WAREHOUSE = 10830`,
+  // --- 128: per-item wholesale aggregate, last 6 months, warehouse 1, produced stock-reducing documents
+  // (DocumentsDef.StockUpdate = -1), excluding account 10830 and transfers. Lines that were produced
+  // FROM another stock-reducing line (invoice made from a delivery note) are counted separately so
+  // they are not double-counted.
+  out.agg6mo = await bg(
+    `SELECT LTRIM(RTRIM(m.ItemKey)) AS itemkey,
+            SUM(CASE WHEN bd.StockUpdate = -1 THEN 0 ELSE m.Quantity END) AS units,
+            SUM(CASE WHEN bd.StockUpdate = -1 THEN 0 ELSE 1 END) AS lines,
+            SUM(CASE WHEN bd.StockUpdate = -1 THEN m.Quantity ELSE 0 END) AS unitsFromDeliveryNotes,
+            MAX(s.IssueDate) AS lastMove
+     FROM Stock s
+     JOIN DocumentsDef d ON d.DocumentID = s.DocumentID AND d.StockUpdate = -1
+     JOIN StockMoves m ON m.StockID = s.ID
+     LEFT JOIN StockMoves bm ON bm.ID = NULLIF(m.BaseMoveID, 0)
+     LEFT JOIN DocumentsDef bd ON bd.DocumentID = bm.DocumentID
+     WHERE s.ID >= @min180 AND s.Status <> 0 AND m.Warehouse = 1
+       AND s.AccountKey <> '10830' AND s.DocumentID NOT IN (18, 19, 55, 56)
+     GROUP BY LTRIM(RTRIM(m.ItemKey))`,
+    { min180 },
   );
-  // 125.2 the site's documents (account 10830, not transfers): latest 12 with line counts
-  out.siteDocs = await bg(
-    `SELECT TOP 12 s.ID, s.DocumentID, s.DocNumber, s.IssueDate, s.Status, s.Warehouse,
-            (SELECT COUNT(*) FROM StockMoves m WHERE m.StockID = s.ID) AS lines
-     FROM Stock s WHERE s.AccountKey = '10830' AND s.DocumentID <> 19 ORDER BY s.ID DESC`,
-  );
-  // 125.3 transfers (doc 19) in the last 3 months, per week and status
-  out.transfers90 = await bg(
-    `SELECT DATEPART(year, IssueDate) AS y, DATEPART(week, IssueDate) AS wk, Status, COUNT(*) AS docs, MIN(IssueDate) AS firstDay
-     FROM Stock WHERE DocumentID = 19 AND IssueDate >= DATEADD(month, -3, CAST(GETDATE() AS date))
-     GROUP BY DATEPART(year, IssueDate), DATEPART(week, IssueDate), Status ORDER BY 1, 2`,
-  );
-  // 125.5 open temp documents with warehouse-1 lines, by type and age
-  out.openTemp = await bg(
-    `SELECT s.DocumentID, CASE WHEN s.IssueDate >= DATEADD(day, -30, CAST(GETDATE() AS date)) THEN 'last30d' ELSE 'older' END AS age,
-            CASE WHEN s.ExtraText3 = ${APP} THEN 'app' ELSE 'other' END AS src,
-            COUNT(DISTINCT s.ID) AS docs, SUM(m.Quantity) AS units
+  // returns in the same window (credit / return documents that put stock back into warehouse 1)
+  out.returns6mo = await bg(
+    `SELECT LTRIM(RTRIM(m.ItemKey)) AS itemkey, SUM(m.Quantity) AS units, COUNT(*) AS lines
      FROM Stock s JOIN StockMoves m ON m.StockID = s.ID
-     WHERE s.Status = 0 AND m.Warehouse = 1
-     GROUP BY s.DocumentID, CASE WHEN s.IssueDate >= DATEADD(day, -30, CAST(GETDATE() AS date)) THEN 'last30d' ELSE 'older' END,
-              CASE WHEN s.ExtraText3 = ${APP} THEN 'app' ELSE 'other' END`,
+     WHERE s.ID >= @min180 AND s.Status <> 0 AND m.Warehouse = 1 AND s.DocumentID IN (3, 5, 73, 74)
+       AND s.AccountKey <> '10830'
+     GROUP BY LTRIM(RTRIM(m.ItemKey))`,
+    { min180 },
   );
-  // 125.4 / 127: order -> first produced document (days), last 60 days, app vs other
-  out.orderToProduced = await bg(
-    `SELECT o.ID, o.DocumentID, CASE WHEN o.ExtraText3 = ${APP} THEN 'app' ELSE 'other' END AS src,
-            o.IssueDate AS orderDate, MIN(p.IssueDate) AS producedDate, MIN(p.DocumentID) AS producedType
-     FROM Stock o JOIN StockMoves b ON b.StockID = o.ID
-     JOIN StockMoves m ON m.BaseMoveID = b.ID AND m.StockID >= @min60
-     JOIN Stock p ON p.ID = m.StockID
-     WHERE o.ID >= @min60 AND o.DocumentID IN (6, 11) AND o.Status <> 0
-     GROUP BY o.ID, o.DocumentID, o.ExtraText3, o.IssueDate`,
-    { min60 },
-  );
-  // 127: produced documents (last 30 days): made from an order vs directly
+
+  // --- round-1 fixes
   out.producedOrigin = await bg(
-    `SELECT p.DocumentID, CASE WHEN EXISTS (SELECT 1 FROM StockMoves m JOIN StockMoves b ON b.ID = m.BaseMoveID
-                                            WHERE m.StockID = p.ID AND b.DocumentID IN (6, 11)) THEN 'fromOrder' ELSE 'direct' END AS origin,
-            COUNT(*) AS docs
-     FROM Stock p WHERE p.ID >= @min30 AND p.Status <> 0 AND p.DocumentID NOT IN (6, 11, 19)
-     GROUP BY p.DocumentID, CASE WHEN EXISTS (SELECT 1 FROM StockMoves m JOIN StockMoves b ON b.ID = m.BaseMoveID
-                                            WHERE m.StockID = p.ID AND b.DocumentID IN (6, 11)) THEN 'fromOrder' ELSE 'direct' END`,
+    `SELECT x.DocumentID, x.origin, COUNT(*) AS docs FROM (
+       SELECT p.DocumentID, CASE WHEN EXISTS (SELECT 1 FROM StockMoves m JOIN StockMoves bm ON bm.ID = m.BaseMoveID
+                                              WHERE m.StockID = p.ID AND bm.DocumentID IN (6, 11)) THEN 'fromOrder' ELSE 'direct' END AS origin
+       FROM Stock p JOIN DocumentsDef d ON d.DocumentID = p.DocumentID AND d.StockUpdate = -1
+       WHERE p.ID >= @min30 AND p.Status <> 0 AND p.DocumentID NOT IN (18, 19, 55, 56)
+     ) x GROUP BY x.DocumentID, x.origin`,
     { min30 },
   );
-  // 126.1 / 126.4 / 126.5 warehouse-1 lines of produced documents, last 30 days, per day and type
-  out.wh1LinesByDay = await bg(
-    `SELECT CAST(s.IssueDate AS date) AS d, s.DocumentID, COUNT(*) AS lines, SUM(m.Quantity) AS units,
-            SUM(CASE WHEN m.ItemKey LIKE 'K%' OR m.ItemKey LIKE 'BR%' THEN 1 ELSE 0 END) AS siteLines
-     FROM Stock s JOIN StockMoves m ON m.StockID = s.ID
-     WHERE s.ID >= @min30 AND s.Status <> 0 AND m.Warehouse = 1
-     GROUP BY CAST(s.IssueDate AS date), s.DocumentID`,
-    { min30 },
-  );
-  // 126.2 size on ruler lines: Details vs ItemName, app vs other, last 60 days
-  out.rulerLines = await bg(
-    `SELECT s.DocumentID, CASE WHEN s.ExtraText3 = ${APP} THEN 'app' ELSE 'other' END AS src, COUNT(*) AS lines,
-            SUM(CASE WHEN LTRIM(RTRIM(ISNULL(m.Details, ''))) <> '' THEN 1 ELSE 0 END) AS withDetails,
-            SUM(CASE WHEN m.ItemName LIKE N'%מידה%' THEN 1 ELSE 0 END) AS nameHasSize
-     FROM Stock s JOIN StockMoves m ON m.StockID = s.ID
-     WHERE s.ID >= @min60 AND m.ItemKey IN (SELECT KeF FROM ExtraNotes WHERE NoteID = 25 AND LTRIM(RTRIM(ISNULL(Note, ''))) <> '')
-     GROUP BY s.DocumentID, CASE WHEN s.ExtraText3 = ${APP} THEN 'app' ELSE 'other' END`,
-    { min60 },
-  );
-  out.rulerSamples = await bg(
-    `SELECT TOP 15 s.DocumentID, m.ItemKey, m.Details, m.ItemName
-     FROM Stock s JOIN StockMoves m ON m.StockID = s.ID
-     WHERE s.ID >= @min60 AND s.Status <> 0 AND ISNULL(s.ExtraText3, '') <> ${APP}
-       AND m.ItemKey IN (SELECT KeF FROM ExtraNotes WHERE NoteID = 25 AND LTRIM(RTRIM(ISNULL(Note, ''))) <> '')
-     ORDER BY s.ID DESC`,
-    { min60 },
-  );
-  // 125.6 K catalog split (active items)
   out.kCatalog = await bg(
-    `SELECT COUNT(*) AS activeK,
-            SUM(CASE WHEN EXISTS (SELECT 1 FROM IMatrixItems f WHERE f.FItemKey = i.ItemKey) THEN 1 ELSE 0 END) AS matrixModels,
-            SUM(CASE WHEN EXISTS (SELECT 1 FROM IMatrixItems c WHERE c.ItemKey = i.ItemKey) THEN 1 ELSE 0 END) AS matrixCells,
-            SUM(CASE WHEN EXISTS (SELECT 1 FROM ExtraNotes n WHERE n.KeF = i.ItemKey AND n.NoteID = 25 AND LTRIM(RTRIM(ISNULL(n.Note, ''))) <> '') THEN 1 ELSE 0 END) AS withRuler
-     FROM Items i WHERE ISNULL(i.Dumi, 0) <> 1 AND i.ItemKey LIKE 'K%'`,
+    `SELECT COUNT(*) AS activeK, SUM(x.isModel) AS matrixModels, SUM(x.isCell) AS matrixCells, SUM(x.hasRuler) AS withRuler,
+            SUM(CASE WHEN x.isModel = 0 AND x.isCell = 0 THEN 1 ELSE 0 END) AS plain,
+            SUM(CASE WHEN x.isModel = 0 AND x.isCell = 0 AND x.hasRuler = 1 THEN 1 ELSE 0 END) AS plainWithRuler
+     FROM (
+       SELECT CASE WHEN EXISTS (SELECT 1 FROM IMatrixItems f WHERE f.FItemKey = i.ItemKey) THEN 1 ELSE 0 END AS isModel,
+              CASE WHEN EXISTS (SELECT 1 FROM IMatrixItems c WHERE c.ItemKey = i.ItemKey) THEN 1 ELSE 0 END AS isCell,
+              CASE WHEN EXISTS (SELECT 1 FROM ExtraNotes n WHERE n.KeF = i.ItemKey AND n.NoteID = 25
+                                AND LTRIM(RTRIM(ISNULL(n.Note, ''))) <> '') THEN 1 ELSE 0 END AS hasRuler
+       FROM Items i WHERE ISNULL(i.Dumi, 0) <> 1 AND i.ItemKey LIKE 'K%'
+     ) x`,
   );
-  out.kPlainSamples = await bg(
-    `SELECT TOP 20 i.ItemKey FROM Items i
-     WHERE ISNULL(i.Dumi, 0) <> 1 AND i.ItemKey LIKE 'K%'
-       AND NOT EXISTS (SELECT 1 FROM IMatrixItems f WHERE f.FItemKey = i.ItemKey OR f.ItemKey = i.ItemKey)
-     ORDER BY i.ID DESC`,
+
+  // --- 129: INV_ATARKEDS (info only): any object or small-table value by that name
+  out.atarObjects = await plain(
+    `SELECT name, type_desc FROM sys.objects WHERE name LIKE '%ATAR%' OR name LIKE '%KEDS%' OR name LIKE 'INV[_]%' OR name LIKE '%IMOVEIN%' OR name LIKE '%Import%'`,
+  );
+  const cols = await plain(
+    `SELECT t.name AS tbl, c.name AS col
+     FROM sys.tables t JOIN sys.columns c ON c.object_id = t.object_id
+     JOIN sys.types ty ON ty.user_type_id = c.user_type_id
+     JOIN (SELECT object_id, SUM(rows) AS n FROM sys.partitions WHERE index_id IN (0, 1) GROUP BY object_id) p ON p.object_id = t.object_id
+     WHERE p.n BETWEEN 1 AND 20000 AND ty.name IN ('varchar', 'nvarchar', 'char', 'nchar') AND c.max_length BETWEEN 10 AND 400`,
+  );
+  out.atarValueHits = [];
+  const scanStart = Date.now();
+  for (const { tbl, col } of cols.rows ?? []) {
+    if (Date.now() - scanStart > 120_000) {
+      out.atarValueHits.push({ stopped: 'time cap' });
+      break;
+    }
+    const r = await plain(`SELECT TOP 3 * FROM [${tbl}] WHERE [${col}] LIKE '%ATARKEDS%'`);
+    if (r.rows?.length) out.atarValueHits.push({ tbl, col, rows: r.rows });
+  }
+
+  // --- 131: who writes orders. Fingerprint by the header's own audit-like columns, before and after
+  // go-live (2026-10-07). No customer names / remarks text - only counts and marker columns.
+  const fingerprint = (where, p) => bg(
+    `SELECT s.DocumentID, s.UseFID, LTRIM(RTRIM(ISNULL(s.StationID, ''))) AS station,
+            LTRIM(RTRIM(ISNULL(s.ExtraText3, ''))) AS extraText3,
+            CASE WHEN LTRIM(RTRIM(ISNULL(s.ExtraText1, ''))) = '' THEN 0 ELSE 1 END AS hasExtraText1,
+            CASE WHEN ISNULL(s.KUTime, 0) = 0 THEN 0 ELSE 1 END AS hasKuTime,
+            CASE WHEN s.ExtraDate1 = '19970101' THEN 1 ELSE 0 END AS extraDate1997,
+            CASE WHEN LTRIM(RTRIM(ISNULL(s.${'AdtText1'}, ''))) = '' THEN 0 ELSE 1 END AS hasAdtText1,
+            COUNT(*) AS docs, MIN(s.ID) AS firstId, MAX(s.ID) AS lastId, MAX(s.IssueDate) AS lastDate,
+            SUM(CASE WHEN s.Status = 0 THEN 1 ELSE 0 END) AS stillTemp
+     FROM Stock s
+     WHERE ${where} AND s.DocumentID IN (6, 11)
+     GROUP BY s.DocumentID, s.UseFID, LTRIM(RTRIM(ISNULL(s.StationID, ''))), LTRIM(RTRIM(ISNULL(s.ExtraText3, ''))),
+              CASE WHEN LTRIM(RTRIM(ISNULL(s.ExtraText1, ''))) = '' THEN 0 ELSE 1 END,
+              CASE WHEN ISNULL(s.KUTime, 0) = 0 THEN 0 ELSE 1 END,
+              CASE WHEN s.ExtraDate1 = '19970101' THEN 1 ELSE 0 END,
+              CASE WHEN LTRIM(RTRIM(ISNULL(s.AdtText1, ''))) = '' THEN 0 ELSE 1 END`,
+    p,
+  );
+  out.ordersPreGoLive = await fingerprint(`s.ID >= @minPre AND s.IssueDate < ${GO_LIVE}`, { minPre });
+  out.ordersSinceGoLive = await fingerprint(`s.IssueDate >= ${GO_LIVE}`, {});
+  // per week since go-live for every non-app writer signature (is anything still arriving?)
+  out.nonAppOrdersByWeek = await bg(
+    `SELECT DATEPART(year, s.IssueDate) AS y, DATEPART(week, s.IssueDate) AS wk, s.DocumentID, s.UseFID,
+            LTRIM(RTRIM(ISNULL(s.StationID, ''))) AS station, COUNT(*) AS docs, MAX(s.ID) AS lastId
+     FROM Stock s WHERE s.IssueDate >= ${GO_LIVE} AND s.DocumentID IN (6, 11) AND ISNULL(s.ExtraText3, '') <> ${APP}
+     GROUP BY DATEPART(year, s.IssueDate), DATEPART(week, s.IssueDate), s.DocumentID, s.UseFID, LTRIM(RTRIM(ISNULL(s.StationID, '')))`,
+  );
+  // the Hashavshevet users behind UseFID (names of program users, not customers)
+  out.userTables = await plain(`SELECT name FROM sys.tables WHERE name LIKE 'Use%' OR name LIKE '%Users%' OR name LIKE '%UseF%'`);
+  for (const t of ['Users', 'UseF', 'UsefNames', 'UseFNames']) {
+    const r = await plain(`SELECT TOP 60 * FROM [${t}]`);
+    if (!r.error) out[`table_${t}`] = { ms: r.ms, rows: r.rows.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => !/pass|pwd|hash|secret/i.test(k)))) };
+  }
+  // server side (each may be denied to magnum_ro - the error text is the answer then)
+  out.sessions = await plain(
+    `SELECT s.login_name, s.host_name, s.program_name, c.client_net_address, COUNT(*) AS sessions, MAX(s.last_request_end_time) AS lastRequest
+     FROM sys.dm_exec_sessions s LEFT JOIN sys.dm_exec_connections c ON c.session_id = s.session_id
+     WHERE s.is_user_process = 1 GROUP BY s.login_name, s.host_name, s.program_name, c.client_net_address`,
+  );
+  out.serverLogins = await plain(`SELECT name, type_desc, is_disabled, create_date, modify_date FROM sys.server_principals WHERE type IN ('S', 'U', 'G')`);
+  out.dbUsers = await plain(`SELECT name, type_desc, create_date, modify_date FROM sys.database_principals WHERE type IN ('S', 'U', 'G') AND name NOT LIKE '##%'`);
+  out.dbWritePermissions = await plain(
+    `SELECT pr.name AS principal, pe.permission_name, pe.state_desc, ISNULL(OBJECT_NAME(pe.major_id), CASE pe.class WHEN 0 THEN '(database)' ELSE '' END) AS obj
+     FROM sys.database_permissions pe JOIN sys.database_principals pr ON pr.principal_id = pe.grantee_principal_id
+     WHERE pe.permission_name IN ('INSERT', 'UPDATE', 'DELETE', 'CONTROL', 'ALTER', 'EXECUTE') AND pr.name NOT LIKE '##%'`,
+  );
+  out.roleMembers = await plain(
+    `SELECT r.name AS role, m.name AS member FROM sys.database_role_members rm
+     JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id
+     JOIN sys.database_principals m ON m.principal_id = rm.member_principal_id`,
+  );
+  out.linkedServers = await plain(`SELECT name, product, provider, data_source, is_linked FROM sys.servers`);
+  out.serverInfo = await plain(
+    `SELECT SERVERPROPERTY('Edition') AS edition, SERVERPROPERTY('ProductVersion') AS version,
+            (SELECT value_in_use FROM sys.configurations WHERE name = 'max server memory (MB)') AS maxMemMb,
+            (SELECT value_in_use FROM sys.configurations WHERE name = 'min server memory (MB)') AS minMemMb,
+            (SELECT value_in_use FROM sys.configurations WHERE name = 'remote access') AS remoteAccess`,
   );
   out.ms = Date.now() - started;
   return out;
@@ -133,17 +181,17 @@ async function stockSync() {
 
 // Runs once, after 20:00 (or before 06:00), whenever the bridge is up then.
 export function scheduleStockSyncResearch(logsDir, { log = console } = {}) {
-  const file = path.join(logsDir, 'research-stocksync.json');
+  const file = path.join(logsDir, 'research-stocksync2.json');
   if (fs.existsSync(file)) return;
   let done = false;
   const check = async () => {
     const h = new Date().getHours();
     if (done || fs.existsSync(file) || !(h >= 20 || h < 6)) return;
     done = true;
-    log.log('research (stock-sync spec): starting, read-only, off-hours');
+    log.log('research (round 2): starting, read-only, off-hours');
     let out;
     try {
-      out = { ok: true, at: new Date().toISOString(), result: await stockSync() };
+      out = { ok: true, at: new Date().toISOString(), result: await round2() };
     } catch (err) {
       out = { ok: false, at: new Date().toISOString(), error: err.message };
     }

@@ -170,6 +170,7 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
   {
     "accountKey": "10",
     "orderKind": "picking" | "future",      // picking -> DocumentID 11 "הזמנת סוכן", future -> DocumentID 6 "הזמנה"
+    "clientRef": "3f2c…",                    // optional one-time id per submit ([A-Za-z0-9_-]{8,64}); a resend with the same ref writes nothing and returns { stockId, documentId, duplicate: true, status } (reply 130)
     "note": "...",                           // optional, agent's order note -> Stock.Remarks as "הערת סוכן: <note>" (reply 70/74)
     "remarks": "...",                        // optional -> Stock.Remarks (joined after note with " | "; cut to the column size)
     "orderDiscountPct": 0,                  // optional, header-level discount % (Stock.DiscountPrc/DiscountPrcR)
@@ -203,7 +204,7 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
     a size on an item without a ruler is rejected; a ruler with no sizes filled in yet is not checked.
   - Matrix: one line per cell SKU (`cells[].itemkey`); the cell inherits shownOnSite/pack sizes/ignoreStock from its parent.
   - Errors: 422 `ApiError` with codes `NO_ACCOUNT, ACCOUNT_NOT_FOUND, ACCOUNT_INACTIVE, BAD_KIND, NO_LINES, BAD_LINE,
-    BAD_SHIPPING, BAD_DISCOUNT, BAD_SIZE, BAD_NOTE, ITEM_NOT_FOUND, ITEM_INACTIVE, ITEM_HIDDEN, NO_PACKING, NO_STOCK, NO_PRICE,
+    BAD_SHIPPING, BAD_DISCOUNT, BAD_SIZE, BAD_NOTE, BAD_REF, REF_REUSED, ITEM_NOT_FOUND, ITEM_INACTIVE, ITEM_HIDDEN, NO_PACKING, NO_STOCK, NO_PRICE,
     WRITE_DISABLED`; 400 `BAD_JSON/BAD_REQUEST`; 401 `UNAUTHORIZED`; 403 `FORBIDDEN` (H1); 500 `INTERNAL/SCHEMA`.
 
 ## Push events fired by the bridge (POST PUSH_EVENT_URL, header x-push-secret)
