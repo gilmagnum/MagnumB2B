@@ -1,6 +1,27 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-15 (reply 131) — READ-ONLY: find the OLD magnumtexb2b.biz site's SQL connection into magnum12 (to retire it, no duplicate orders)
+
+**Goal:** Gil is retiring the old `magnumtexb2b.biz` site so **only our app** writes orders to Hashavshevet — to kill duplicate orders. Gil's read: it's **not** the official Hashavshevet API (H-Connect / IMoveIn — ruled out); **most likely a direct SQL writer, like our bridge**, from the old site's **cloud** server. His tip: we can **characterise the old site's writes from BEFORE our go-live (2026-10-07)** and then detect if that pattern still appears. **All READ-ONLY — no writes, no config changes.** Please investigate the server's connections comprehensively and report:
+
+1. **Fingerprint the old-site write (pre-go-live).** Order documents created **before 2026-10-07** are the old site's or office-typed. For order docs (DocumentID 6/11 + any other type you see orders under) in ~the 60 days before go-live, report the attributes that identify *how* they were written:
+   - the creating **SQL login / user** (any `Stock` audit column — CreatedBy / a user field / ExtraText / login), the **DocumentID(s)** used, any **marker/source text** (Remarks/ExtraText/agent-code pattern), and whether any column records the **writing login/host/time**.
+   - Aim: a reliable **"old-site signature"** distinct from (a) **our app** — DocumentID 11/6, temp Status 0, login `magnumapp`, note "הערת סוכן: …" — and (b) **manual office entry** in Hashavshevet.
+
+2. **Is the old site still writing now?** Using that signature, count documents **after 2026-10-07** that match the old-site pattern and are **not** ours and **not** manual office entries. Zero → it's already idle (safe to cut). Any → it's still live (the duplicate source) — give the latest few (date, type, number, account).
+
+3. **Map every inbound writer to magnum12** (comprehensive — the link is likely a separate SQL login):
+   - **SQL logins** on the instance and which have written to `Stock`/`StockMoves` recently (last-login / usage). Flag any login that is **not** `magnumapp` / `magnum_ro` / known office users.
+   - **Live sessions** to magnum12 right now: `sys.dm_exec_sessions` + `sys.dm_exec_connections` → `login_name`, `host_name`, `program_name`, `client_net_address` — to catch the old **cloud** server if it's connected.
+   - **SQL Agent jobs, Linked Servers**, and any Windows service / scheduled importer on the Hashavshevet server that writes to magnum12.
+   - **How the SQL is reachable from the old cloud server at all** — port 1433 exposed / VPN / tunnel — so we know what could be closed.
+
+4. **The exact thing to disable** to sever the old site cleanly (a specific SQL login to disable, a firewall/VPN rule, or a job), **plus confirmation that disabling it does NOT touch our app's `magnumapp` writes.**
+
+No writes requested. Fold into tonight's read-only run or a small manager endpoint — your call. The disconnection itself stays Gil's explicit action; this just identifies it precisely and safely. Reply in from-server.md.
+
+---
 ## 2026-12-15 (reply 130) — ⚠ PRODUCTION: order submit flapping (ngrok). Move to Cloudflare Tunnel.
 
 **Live issue today (~10:56):** Liz (admin) submits orders and gets intermittent `POST /api/bridge/orders -> 502 {"error":"bridge unreachable","detail":"fetch failed"}`. One order goes through, the next fails, repeat. "fetch failed" is a **connection-level** failure to the ngrok edge (not an HTTP error from the bridge), so pricing/catalog reads also flap. Diagnosis: **free ngrok is dropping the tunnel / hitting its rate cap** — not a bridge-code or web bug (the proxy + BRIDGE_TOKEN work; prices loaded moments before each failure).
