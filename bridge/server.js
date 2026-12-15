@@ -419,6 +419,7 @@ const routes = [
         orderKind: body.orderKind ?? 'picking',
         remarks: body.remarks,
         note: body.note, // agent's order note -> Stock.Remarks line 1 (reply 70/77)
+        clientRef: body.clientRef, // one-time idempotency key (reply 130)
         orderDiscountPct: body.orderDiscountPct,
         lines: body.lines,
         shipping: body.shipping,
@@ -440,6 +441,7 @@ const routes = [
       totals: result.totals,
       lines: result.lines,
       ...(result.overStock && { overStock: result.overStock }), // lines over warehouse-1 stock (allowed, reply 96)
+      ...(result.duplicate && { duplicate: true, status: result.status }), // a resend of an already-written clientRef
     };
   }],
 ];

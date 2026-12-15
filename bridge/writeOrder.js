@@ -1,4 +1,4 @@
-import { sql, getPool, bind, key } from './db.js';
+import { sql, getPool, bind, key, query } from './db.js';
 import { getAccount, getItem, getItemRows, getTableColumns, getPrintStyle, getMatrixFathers } from './read.js';
 import { resolvePrices } from './pricing.js';
 import { getRulerSizes, checkSize } from './rulers.js';
@@ -145,9 +145,65 @@ function validate(order) {
  * Dry run by default: inserted inside a transaction, read back, rolled back.
  * Pass { commit: true } to keep the order.
  */
+// --- idempotency (reply 130) ---------------------------------------------------------------------
+// The web sends a one-time `clientRef` per submit. It is stored on the temp document
+// (Stock.AdtText1 = 'app:<ref>', a column staff never use) and a repeat of the same ref returns the
+// document already written instead of creating a second one - so a resend after a dropped
+// connection ("fetch failed" while the order was in fact written) cannot duplicate.
+export const REF_FIELD = 'AdtText1';
+const REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const refTag = (ref) => `app:${ref}`;
+const inFlight = new Map(); // ref -> promise of the write in progress (same-process double submit)
+
+async function findOrderByRef(ref) {
+  const rows = await query(
+    `SELECT TOP 1 ID, DocumentID, AccountKey, Status FROM Stock
+     WHERE ID > (SELECT MAX(ID) FROM Stock) - 5000 AND ${REF_FIELD} = @ref ORDER BY ID DESC`,
+    { ref: key(refTag(ref)) },
+  );
+  return rows[0] ?? null;
+}
+
+// Pure (exported for tests): the answer for a repeated ref, or an error when the ref was used for
+// another customer.
+export function duplicateResult(existing, accountKey) {
+  if (trim(existing.AccountKey) !== String(accountKey).trim()) {
+    throw new OrderError('REF_REUSED', 'מזהה ההזמנה כבר שימש ללקוח אחר');
+  }
+  return {
+    orderId: existing.ID, committed: true, dryRun: false, duplicate: true,
+    documentId: existing.DocumentID, accountKey: trim(existing.AccountKey), status: existing.Status === 0 ? 'open' : 'produced',
+  };
+}
+
+export async function writeOrder(order, opts = {}) {
+  const ref = order?.clientRef;
+  if (ref == null || ref === '') return writeOrderOnce({ ...order, clientRef: undefined }, opts);
+  if (typeof ref !== 'string' || !REF_RE.test(ref)) throw new OrderError('BAD_REF', 'מזהה הזמנה (clientRef) לא תקין');
+  if (!opts.commit) return writeOrderOnce(order, opts); // a dry run writes nothing - nothing to dedupe
+  if (inFlight.has(ref)) {
+    const first = await inFlight.get(ref); // same ref submitted twice at once: one write, same answer
+    return { ...first, duplicate: true };
+  }
+  const run = (async () => {
+    const existing = await findOrderByRef(ref);
+    if (existing) {
+      console.log(`order resend ignored: clientRef ${ref} is already document ${existing.ID}`);
+      return duplicateResult(existing, order.accountKey);
+    }
+    return writeOrderOnce(order, opts);
+  })();
+  inFlight.set(ref, run);
+  try {
+    return await run;
+  } finally {
+    inFlight.delete(ref);
+  }
+}
+
 // priceOverride: false, or the caller's role ('admin' / 'superadmin') when a manager explicitly asked
 // to set prices / the order discount (H2) - then line price/discountPct and orderDiscountPct apply.
-export async function writeOrder(order, { commit = false, priceOverride = false } = {}) {
+async function writeOrderOnce(order, { commit = false, priceOverride = false } = {}) {
   validate(order);
   const accountKey = String(order.accountKey).trim();
   const orderKind = order.orderKind ?? 'picking';
@@ -367,6 +423,7 @@ export async function writeOrder(order, { commit = false, priceOverride = false 
       ...HEADER_DEFAULTS,
       ...(transfer && { TransStore: transfer.fromWarehouse }), // transfer: source warehouse
       PrintStyle: printStyle,
+      [REF_FIELD]: order.clientRef ? refTag(order.clientRef) : null, // idempotency key (reply 130)
       // Agent's order note (reply 70) + remarks -> Stock.Remarks ("הערות"), cut to the column size.
       // Line 1 'הערת סוכן: …' (reply 77); the picker's line is added under it on finish.
       Remarks: fitText(columns.Stock, 'Remarks', [order.note?.trim() && `הערת סוכן: ${order.note.trim()}`, order.remarks?.trim()]
