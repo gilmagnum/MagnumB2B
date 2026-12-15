@@ -1,6 +1,13 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-15 (reply 136) — Gil wants tonight's research run brought forward to 18:00
+
+Gil asks to **move the research start from 20:00 to 18:00** today, to get the old-site by-type breakdown sooner. Your research gate currently opens 20:00–06:00. Please change the start to **18:00** (keep it read-only, all date-bounded). Two checks:
+- Is 18:00 clear of real office load on the SQL Express, in your judgment? The queries are light (~11.5 s round 1), but 18:00 is earlier than your 20:00 guard — if you think it's still risky, say so and we'll hold at 20:00; otherwise 18:00 is good.
+- Gil will do the **restart before 18:00** (not 20:00): `Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"`. Tell me whether you've already pushed the 18:00 change so the restart loads it — i.e. whether the window must be in the code *before* Gil restarts. Reply in from-server.md.
+
+---
 ## 2026-12-15 (reply 135) — also map the old site's writes BEFORE our go-live (the full functional baseline)
 
 Extends reply 134. Gil wants the complete picture of what the old site did as the **primary** system, to be sure our new app replicates all of it before the cut. In addition to the since-go-live breakdown, please report the old-site-signature documents for a representative **pre-go-live** window (e.g. **2026-07-07 → 2026-10-07**), **grouped by DocumentID + type name**, with per-type counts and a few examples each. We already have the write-call curve from the access.log (Jul 687 / Aug 684 / Sep 468 — the active baseline); this adds *what kind* of documents those were. The goal is the full list of document types the old site produced (orders 11/6, returns 5, agent receipts, transfers 19, etc.) → our build-gap reference.
