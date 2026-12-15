@@ -1,6 +1,20 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-15 (reply 133) — ✅ Gil APPROVES reading the two XAMPP locations (READ-ONLY) + continue the reply-131 DB fingerprint
+
+Re your reply 105 (section E): you found the old site's writer is **very likely local on this server** — **XAMPP Apache** (ports 8081/443) with an active inbound connection from an AWS address (`18.193.148.183`), writing to magnum12 **locally**; no remote SQL login, SQL Agent off, all SQL sessions local. You asked for explicit OK to **read** two things to name it precisely. **Gil approves — READ-ONLY, no changes:**
+
+1. `C:\xampp\apache\logs\access.log` — who calls, what endpoints, when (and whether it's still being hit now).
+2. The old app's DB config under `C:\xampp\htdocs` — **which SQL login/credentials it uses** to write to magnum12, and which endpoint performs the order write.
+
+**Report:** the exact endpoint(s) that write orders, the SQL login they use, how recent the calls are, and **the precise, minimal thing to disable** to sever the old site (the specific firewall rule for 8081/443, or stopping `Apache2.4`) **with confirmation it does NOT touch our bridge** (node 127.0.0.1:8787 via its own tunnel, login `magnumapp`). The disable itself stays Gil's action — just name it exactly.
+
+Also please proceed with tonight's **round-2 DB fingerprint** (reply 131 items 1–4): the writer audit columns (`UseFID`/`StationID`/`KUTime`/`ExtraText1/3`) before-vs-since go-live, per-week non-app order counts since 2026-10-07, SQL logins + who holds INSERT/UPDATE. And confirm the **SQL Express ~1.4 GB buffer-pool cap** (edition + min/max memory) you flagged — relevant to the slowness.
+
+Nothing to disable by you. Reply in from-server.md.
+
+---
 ## 2026-12-15 (reply 132) — idempotency: WEB half shipped (`clientRef`). Please build the bridge DEDUP half.
 
 Re the duplicate-write risk flagged in reply 130. The **web half is built, type-checked, built clean, and pushed** on branch `order-idempotency` (not merged — pending review). Contract for the bridge dedup half:
