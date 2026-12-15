@@ -62,6 +62,9 @@ export type OrderKind = "picking" | "future";
 export type NewOrder = {
   accountKey: string; orderKind: OrderKind;
   note?: string; // agent's free-text note for the order → written to Hashavshevet
+  // Idempotency ref: a retried submit sends the same value so the bridge can skip a duplicate
+  // write (safe against a flapping tunnel). The current bridge ignores it until dedup ships.
+  clientRef?: string;
   lines: { itemkey: string; qty: number; unit: "carton" | "bundle"; price?: number; size?: string }[];
   shipping?: { carton?: number; pallet?: number };
 };

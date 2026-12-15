@@ -7,6 +7,7 @@ import { fetchImages } from "../../lib/images";
 import { supabaseBrowser } from "../../lib/supabase/browser";
 import { saveAppOrder, saveDraft, getDraft, deleteDraft } from "../order-actions";
 import { isTransferAccount } from "../../lib/order";
+import { orderSignature, getOrderRef, clearOrderRef } from "../../lib/orderRef";
 
 const VAT_RATE = 0.18; // display only — Hashavshevet computes the document's own VAT
 
@@ -122,10 +123,17 @@ export default function CartPage() {
   const submit = async () => {
     setBusy(true); setMsg("");
     try {
+      // Idempotency ref — stable across retries of this exact order, so a resend after an
+      // ambiguous "fetch failed" can't create a duplicate (the bridge dedups on it).
+      const clientRef = getOrderRef(orderSignature({
+        accountKey: ctx.accountKey, orderKind: ctx.orderKind,
+        lines: lines.map((l) => ({ itemkey: l.itemkey, unit: l.unit, qty: l.qty, size: l.sizeLabel || undefined })),
+      }));
       const res = await bridge.createOrder({
         accountKey: ctx.accountKey,
         orderKind: ctx.orderKind,
         note: note.trim() || undefined,
+        clientRef,
         lines: lines.map((l) => ({ itemkey: l.itemkey, qty: l.qty, unit: l.unit, price: priceOf(l.itemkey, l.unit, l.unitPrice), size: l.sizeLabel || undefined })),
       });
       setMsg(`ההזמנה נשלחה ✓ מספר הזמנה: ${res.stockId}`);
@@ -144,6 +152,7 @@ export default function CartPage() {
           context: { customerName: ctx.customerName, ref: String(res.stockId) },
         }),
       }).catch(() => {});
+      clearOrderRef(); // order landed — the next order (even an identical one) gets a fresh ref
       clear(); setDraft(null); setNote("");
     } catch (e) {
       setMsg("שגיאה בשליחה (ייתכן שהגשר עדיין לא מחובר): " + (e as Error).message);
