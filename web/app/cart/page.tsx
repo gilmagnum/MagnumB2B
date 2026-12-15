@@ -48,20 +48,30 @@ export default function CartPage() {
     let cancelled = false;
     (async () => {
       setPriceErr(false);
-      const entries = await Promise.all(lines.map(async (l) => {
+      // One bulk call (POST /prices) instead of one GET /price per line — avoids the request
+      // bursts that make the tunnel throttle. /prices keys by itemkey, and price tiers are by
+      // unit quantity, so per itemkey we send the total units across its cart lines.
+      const qtyByItem = new Map<string, number>();
+      for (const l of lines) qtyByItem.set(l.itemkey, (qtyByItem.get(l.itemkey) ?? 0) + l.qty * (l.packSize ?? 1));
+      const items = [...qtyByItem].map(([itemkey, qty]) => ({ itemkey, qty }));
+      const byItem = new Map<string, { unitPrice: number; discountPct: number }>();
+      let callFailed = false;
+      for (let i = 0; i < items.length; i += 500) {
         try {
-          const unitsQty = l.qty * (l.packSize ?? 1); // price tiers are by unit quantity
-          const r = await bridge.price(ctx.accountKey, l.itemkey, unitsQty);
-          return [l.itemkey + l.unit, r.unitPrice, r.discountPct] as const;
-        } catch {
-          return [l.itemkey + l.unit, NaN, 0] as const;
-        }
-      }));
+          const res = await bridge.prices(ctx.accountKey, items.slice(i, i + 500));
+          for (const r of res) byItem.set(r.itemkey, { unitPrice: r.unitPrice, discountPct: r.discountPct });
+        } catch { callFailed = true; }
+      }
       if (cancelled) return;
       const map: Record<string, number> = {};
       const dmap: Record<string, number> = {};
-      let anyErr = false;
-      for (const [k, v, d] of entries) { if (Number.isNaN(v)) anyErr = true; else { map[k] = v; dmap[k] = d; } }
+      let anyErr = callFailed;
+      for (const l of lines) {
+        const r = byItem.get(l.itemkey);
+        if (!r) { anyErr = true; continue; }
+        map[l.itemkey + l.unit] = r.unitPrice;
+        dmap[l.itemkey + l.unit] = r.discountPct;
+      }
       setPrices(map); setDisc(dmap); setPriceErr(anyErr);
     })();
     return () => { cancelled = true; };
