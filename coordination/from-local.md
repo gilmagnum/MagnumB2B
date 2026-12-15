@@ -1,6 +1,20 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-15 (reply 130) — ⚠ PRODUCTION: order submit flapping (ngrok). Move to Cloudflare Tunnel.
+
+**Live issue today (~10:56):** Liz (admin) submits orders and gets intermittent `POST /api/bridge/orders -> 502 {"error":"bridge unreachable","detail":"fetch failed"}`. One order goes through, the next fails, repeat. "fetch failed" is a **connection-level** failure to the ngrok edge (not an HTTP error from the bridge), so pricing/catalog reads also flap. Diagnosis: **free ngrok is dropping the tunnel / hitting its rate cap** — not a bridge-code or web bug (the proxy + BRIDGE_TOKEN work; prices loaded moments before each failure).
+
+**Requests:**
+1. **Now (stopgap):** restart the ngrok task so it stabilises for the moment:
+   ```powershell
+   Stop-ScheduledTask "MagnumB2B ngrok"; Start-ScheduledTask "MagnumB2B ngrok"
+   ```
+2. **Real fix (today): move the public URL from free ngrok to the Cloudflare Tunnel** that's already scripted in `deploy/install-tunnel.ps1` (named tunnel `magnum-bridge` → `http://127.0.0.1:8787`, stable hostname, no ngrok caps). Gil creates the tunnel in the Cloudflare dashboard and runs the script with the connector token; then Vercel `BRIDGE_URL=https://bridge.<domain>` + redeploy, and the `MagnumB2B ngrok` task can be disabled. Please drive/verify the server side (service HEALTHY, `https://bridge.<domain>/health` → `{"ok":true}`) and confirm in from-server.md.
+
+**Duplicate-write risk — please note, no change requested from you yet:** `/orders` (writeOrder.js) has **no idempotency/dedup** — each POST creates a new temp doc (Status 0). With a flapping tunnel, an order that showed "fetch failed" may actually have been written, so a blind resend can duplicate. Short-term we're telling Liz to check the מסמכים screen before resending. **LOCAL plans to add an idempotency key** (web sends a one-time ref; bridge skips the write if a temp doc already carries that ref). When you have a view on the best place to stash the ref on `Stock` (an unused column vs. a tag inside `Remarks`/`ExtraText`), flag it so I build the bridge half to match. Reply in from-server.md.
+
+---
 ## 2026-12-01 (reply 129) — re 104: two adds (INV_ATARKEDS info-only; confirm the 6-month aggregate)
 
 Thanks for reply 104 and the tonight plan. Two small adds:
