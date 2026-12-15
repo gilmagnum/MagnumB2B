@@ -144,6 +144,63 @@ async function round2() {
      FROM Stock s WHERE s.IssueDate >= ${GO_LIVE} AND s.DocumentID IN (6, 11) AND ISNULL(s.ExtraText3, '') <> ${APP}
      GROUP BY DATEPART(year, s.IssueDate), DATEPART(week, s.IssueDate), s.DocumentID, s.UseFID, LTRIM(RTRIM(ISNULL(s.StationID, '')))`,
   );
+  // --- 134 / 135: what the OLD SITE wrote, by document type. Its signature (from write_actions.php):
+  // ExtraText1 = the site's order id, UseFID = 2, PayDate = 1990-01-01, and never our app marker.
+  const OLD_SIG = `LTRIM(RTRIM(ISNULL(s.ExtraText1, ''))) <> '' AND s.UseFID = 2 AND s.PayDate = '19900101' AND ISNULL(s.ExtraText3, '') <> ${APP}`;
+  const byType = (where, p = {}) => bg(
+    `SELECT s.DocumentID, d.DocName, COUNT(*) AS docs, SUM(CASE WHEN s.Status = 0 THEN 1 ELSE 0 END) AS stillTemp,
+            MIN(s.IssueDate) AS firstDate, MAX(s.IssueDate) AS lastDate, MAX(s.ID) AS lastId
+     FROM Stock s LEFT JOIN DocumentsDef d ON d.DocumentID = s.DocumentID
+     WHERE ${where} AND ${OLD_SIG} GROUP BY s.DocumentID, d.DocName`,
+    p,
+  );
+  out.oldSiteByTypePre = await byType(`s.IssueDate >= '20260707' AND s.IssueDate < ${GO_LIVE}`);
+  out.oldSiteByTypeSince = await byType(`s.IssueDate >= ${GO_LIVE}`);
+  out.oldSiteByWeekSince = await bg(
+    `SELECT DATEPART(year, s.IssueDate) AS y, DATEPART(week, s.IssueDate) AS wk, s.DocumentID, COUNT(*) AS docs, MAX(s.ID) AS lastId
+     FROM Stock s WHERE s.IssueDate >= ${GO_LIVE} AND ${OLD_SIG}
+     GROUP BY DATEPART(year, s.IssueDate), DATEPART(week, s.IssueDate), s.DocumentID`,
+  );
+  // latest examples per type (no names / remarks): id, type, number, date, status, account key, lines
+  const examples = (where) => bg(
+    `SELECT x.* FROM (
+       SELECT s.ID, s.DocumentID, s.DocNumber, s.IssueDate, s.Status, LTRIM(RTRIM(s.AccountKey)) AS accountKey, s.Warehouse, s.TransStore,
+              LTRIM(RTRIM(ISNULL(s.ExtraText2, ''))) AS extraText2, LTRIM(RTRIM(ISNULL(s.ExtraText3, ''))) AS extraText3,
+              (SELECT COUNT(*) FROM StockMoves m WHERE m.StockID = s.ID) AS lines,
+              ROW_NUMBER() OVER (PARTITION BY s.DocumentID ORDER BY s.ID DESC) AS rn
+       FROM Stock s WHERE ${where} AND ${OLD_SIG}
+     ) x WHERE x.rn <= 5`,
+  );
+  out.oldSiteExamplesPre = await examples(`s.IssueDate >= '20260707' AND s.IssueDate < ${GO_LIVE}`);
+  out.oldSiteExamplesSince = await examples(`s.IssueDate >= ${GO_LIVE}`);
+  // the OLD PICKING screen (setOrderDone): ExtraText3 = 'הזמנת אתר' + ExtraText2 'לוקט - <name>'.
+  // Is it still used since go-live, and on which documents?
+  out.oldPickerSince = await bg(
+    `SELECT DATEPART(year, s.IssueDate) AS y, DATEPART(week, s.IssueDate) AS wk, s.DocumentID, COUNT(*) AS docs, MAX(s.ID) AS lastId, MAX(s.IssueDate) AS lastDate
+     FROM Stock s WHERE s.IssueDate >= ${GO_LIVE} AND s.ExtraText3 = N'הזמנת אתר'
+     GROUP BY DATEPART(year, s.IssueDate), DATEPART(week, s.IssueDate), s.DocumentID`,
+  );
+  out.oldPickerPre = await bg(
+    `SELECT s.DocumentID, COUNT(*) AS docs FROM Stock s
+     WHERE s.IssueDate >= '20260707' AND s.IssueDate < ${GO_LIVE} AND s.ExtraText3 = N'הזמנת אתר' GROUP BY s.DocumentID`,
+  );
+  // our app's own pick finishes since go-live, for comparison (marker + picked)
+  out.appPickedSince = await bg(
+    `SELECT COUNT(*) AS docs FROM Stock s WHERE s.IssueDate >= ${GO_LIVE} AND s.ExtraText2 LIKE N'לוקט%' AND ISNULL(s.ExtraText3, '') <> N'הזמנת אתר'`,
+  );
+  // duplicates: an old-site order since go-live with an app order of the same account, same day,
+  // same number of lines and same total quantity.
+  out.duplicates = await bg(
+    `SELECT TOP 40 o.ID AS oldId, o.DocumentID AS oldType, a.ID AS appId, o.IssueDate, LTRIM(RTRIM(o.AccountKey)) AS accountKey, ol.lines, ol.qty
+     FROM Stock o
+     CROSS APPLY (SELECT COUNT(*) AS lines, SUM(Quantity) AS qty FROM StockMoves m WHERE m.StockID = o.ID) ol
+     JOIN Stock a ON a.AccountKey = o.AccountKey AND a.IssueDate = o.IssueDate AND a.ExtraText3 = ${APP} AND a.ID <> o.ID
+     CROSS APPLY (SELECT COUNT(*) AS lines, SUM(Quantity) AS qty FROM StockMoves m WHERE m.StockID = a.ID) al
+     WHERE o.IssueDate >= ${GO_LIVE} AND o.DocumentID IN (6, 11) AND LTRIM(RTRIM(ISNULL(o.ExtraText1, ''))) <> '' AND o.UseFID = 2
+       AND o.PayDate = '19900101' AND ISNULL(o.ExtraText3, '') <> ${APP} AND al.lines = ol.lines AND al.qty = ol.qty
+     ORDER BY o.ID DESC`,
+  );
+
   // the Hashavshevet users behind UseFID (names of program users, not customers)
   out.userTables = await plain(`SELECT name FROM sys.tables WHERE name LIKE 'Use%' OR name LIKE '%Users%' OR name LIKE '%UseF%'`);
   for (const t of ['Users', 'UseF', 'UsefNames', 'UseFNames']) {

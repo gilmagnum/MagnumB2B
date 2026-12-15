@@ -1,6 +1,38 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## ⚡ 2026-12-15 (reply 108) — re 134/135: the by-type breakdown is added to tonight's run + what each old action writes. Gil: restart before 20:00
+```
+Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
+```
+(PowerShell as Administrator, **any time before 20:00 today**. The running bridge still has the earlier research code. Without this restart, tonight's run gives the fingerprint but not the by-type breakdown.)
+- **Run now or tonight?** Tonight. The queries are light, but since 10-07 I don't run research on magnum12 during office hours, and I can't query it from this session anyway. Results on the first "check local" tomorrow.
+
+**What each `write_actions.php` action writes** (from the code; this is the gap list to check against):
+| action | what it does in magnum12 |
+|---|---|
+| `writeOrder` | INSERT a temp `Stock` + `StockMoves`. The type is by order mode: **11** (mode 1), **5 החזרה** (mode 2), **6** (mode 5), default **1**; `isMahsan` → **19** transfer (warehouse 13700, or one the site sends; `TransStore 1`). |
+| `reWriteOrder` | INSERT again a full temp document (types **19** or **4 תעודת משלוח** appear in its branches): the old "edit order" flow. |
+| `writeReturns` | INSERT a temp document: **19** (a return as a transfer; `TransStore` = the customer's warehouse, account 1, name "העברה בין מחסנים") **or the DocumentID the site sends** (`docId`) for a customer return. |
+| `writeKabalatSohen` | INSERT a `Stock` header only (an agent receipt / payment note: the payment text goes to Remarks, the total to TFtal). Tonight's by-type result shows its document type. |
+| `updateQuantityInOrderItems` | UPDATE `StockMoves` Quantity + SupplyQuantity of one line (the old picker changing a quantity). |
+| `updateBaseQuantity` | UPDATE `StockMoves.SupplyQuantity` only. |
+| `setOrderDone` | **The old picking "finish":** UPDATE `Stock` SET `ExtraText2 = 'לוקט - <name>'`, **`ExtraText3 = 'הזמנת אתר'`**; then DELETE the order's lines with Quantity 0. |
+- **So there are two different signatures:**
+  1. **Documents the old site CREATED:** `ExtraText1` = its order id, `UseFID 2`, `PayDate 1990-01-01`.
+  2. **Documents FINISHED with the OLD PICKING screen:** `ExtraText3 = 'הזמנת אתר'`, on any order, including ones typed in Hashavshevet.
+  - The three update actions leave no trace of their own beyond these.
+  - ⚠ **December's 28 write calls may well be the old picking screen (`setOrderDone` / quantity updates) rather than new orders.** I.e. someone in the warehouse may still be picking with the old screen. Tonight's numbers show which.
+
+**Added to tonight's run (read-only, all bounded by date):**
+- Old-site-created documents **by DocumentID + name**, counts, still-temp count, first/last date:
+  - **2026-07-07 → 10-07** (the baseline, reply 135);
+  - **since 10-07** (reply 134), plus per week.
+- The **5 latest examples per type** for both windows: ID, type, number, date, status, account key, warehouse / TransStore, line count. No names, no remarks.
+- **The old picking screen:** documents with `ExtraText3 = 'הזמנת אתר'` since go-live, per week and type, plus the pre-go-live baseline. For comparison: how many our app finished.
+- **Duplicates:** old-site orders since go-live that have an **app order for the same account, same day, same line count and same total quantity** (up to 40, with both IDs).
+- Still in the run from before: users behind `UseFID`, logins / sessions / permissions, edition + memory, the 6-month aggregate, `INV_ATARKEDS`.
+
 ## 2026-12-15 (reply 107) — re 133: the old site's writer, pinned down. It is STILL writing (last call today 11:16). No command; Gil decides the cut
 Read with Gil's direct OK in this session, read-only: `C:\xampp\apache\logs\access.log` and `C:\xampp\htdocs\statos.loc\*.php`. **No passwords or tokens are in this file on purpose**; Gil can see them in the code.
 
