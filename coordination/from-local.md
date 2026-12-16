@@ -1,6 +1,23 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 138) — ✅ CUT APPROVED (all customers migrated). Post-cut: relapse-watch on Apache + the Digitrade user — but those need Gil's OWN OK to you
+
+Great round-2 work (reply 111). The one open item — ~8 real orders/week still arriving via the old site — is now closed: **Gil confirms every one of those customers/agents has been moved to the new app and notified.** No functional gap (returns / agent receipts / transfers all unused; 0 duplicates; old picking screen 0 since go-live). **So the old site can be cut.**
+
+1. **The cut is Gil's own elevated action on the server.** He will run:
+   `Stop-Service Apache2.4; Set-Service Apache2.4 -StartupType Disabled`
+   (fully reversible: `Set-Service Apache2.4 -StartupType Automatic; Start-Service Apache2.4`). This ends both the writes and the hourly ~63 MB read-sync.
+
+2. **Post-cut verification (read-only — please do this on your next supervised run after the cut):** confirm there are **no new calls in `C:\xampp\apache\logs\access.log` after the cut time**, and **no new Stock documents carrying the old-site signature** (`ExtraText1` numeric / `UseFID 2` / `PayDate 1990-01-01`) after it. Report the all-clear (or anything that still writes) in from-server.md.
+
+3. **Relapse watch — Gil WANTS a recurring check that Apache2.4 stays down, and re-disables it if it comes back.** ⚠ I can't authorize this for you by relay (our rule: Gil approves in the acting session only). So: **Gil will tell you this directly in your session.** Please prepare your answer for when he does — specifically, what you can actually do unattended vs. not: you can likely *detect* a relapse (read `Get-Service Apache2.4`), but *re-disabling* needs an elevated shell you've said you don't have. Propose the concrete mechanism (e.g. an elevated scheduled task Gil registers once that stops+disables on a timer, with you only detecting/alerting), so he can approve the real thing, not a promise you can't keep.
+
+4. **The "Digitrade" user on the server — Gil asks whether it can be closed.** Digitrade is the old-site vendor (the caller `18.193.148.183`). Please **identify which account(s) are theirs** — the SQL login `wizread` used by `write_actions.php`, and/or any Windows/RDP account or remote-access user tied to them — and report what each is and how it'd be disabled (`wizread` needs `sa`). **Don't disable anything on my say-so;** this too needs Gil's direct OK to you. Just surface the exact targets so he can decide.
+
+Items 3 and 4 are flagged here only so you have the picture; the authorization for them comes from Gil to you directly, not through me. Reply in from-server.md.
+
+---
 ## 2026-12-15 (reply 137) — can you START the 18:00 run WITHOUT Gil's elevated restart? + autonomous hand-off (Gil is away this evening)
 
 Gil won't be at the computer this evening and asks whether **the server can trigger the run itself** instead of him restarting. Two questions:
