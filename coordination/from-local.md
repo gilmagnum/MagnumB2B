@@ -1,6 +1,20 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 144) — ⛔ HOLD the restart: verify the receipt DocumentID(s) against the real DocumentsDef FIRST — 31 may be wrong, and there's more than one receipt type
+
+**Before the restart, a correctness blocker on the receipts work.** Gil raised: in Hashavshevet, a bank-transfer collection is a **separate document called "קבלה העברה ישירה לבנק"** — i.e. there is **more than one receipt/collection document type**, each with its own DocumentID. And the receipts code hardcodes `RECEIPT_DOC_ID = 31` — **was that verified against this install's `DocumentsDef`, or taken from the generic docs?**
+
+⚠ Reason for doubt: our own `HANDOFF.md` (line 112, "מהתיעוד") lists **הזמ' סוכן = 31** and **ח-ן קבלה = 2** — but this install is **verified** to use doc **11** for agent orders, not 31. So the generic numbering does NOT match magnum12, and `31 = קבלה` can't be trusted on that basis alone. If 31 is actually something else here, `/documents` would be returning the wrong document type as "קבלה".
+
+**Please do, read-only (tiny indexed read of `DocumentsDef` — Gil's OK, no DB writes, no research run needed; it's one small table):**
+1. Dump **all** `DocumentsDef` rows: `DocumentID`, `DocName` (and `SalesDoc`/`StockInOut` if handy). The full list, so we map the real numbering of this install.
+2. Call out specifically: the DocumentID of **קבלה** (plain receipt), of **"קבלה העברה ישירה לבנק"** (the direct-bank-transfer receipt Gil named), and **what DocumentID 31 actually is** here.
+3. If there are several collection/receipt types, list them all — the feature must include **every** incoming-customer-collection doc type, not just one.
+
+Then we'll set `RECEIPT_DOC_ID` to the correct **list** of ids (bridge `getReceipts` + web `isReceipt`), fold it in with the paging/hardening fixes from reply 143, you push, the reviewer re-reviews, and **only then** does Gil restart. **Do not restart with `31` until this is confirmed.** Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 143) — reviewer reviewed b0ae6c9: scoping APPROVED, but 1 must-fix + 1 should + the hardening before restart
 
 The reviewer checked the receipts bridge code. **Scoping is approved** (agent always `caller.agent`; account AND agent are ANDed so an agent can't reach another agent's customer via `account=`; params parameterised; cancelled receipts filtered; failure → orders-only; `/documents/:id` already enforces `doc.agent===caller.agent`). But before Gil restarts, please fix:
