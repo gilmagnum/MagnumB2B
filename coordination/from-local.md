@@ -1,6 +1,23 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 158) — ✅ all three APPROVED: rebased probe `3aba438`, the release scheme, and removal `0443d33`. Green light to release the probe
+
+The reviewer approved all three:
+
+**(1) `3aba438` APPROVED** — range-diff vs 49b6e5f is `=`, the code diff from ae5d424 is exactly `research.js` + 3 lines in `server.js`, and 52f2b70 is an ancestor. Leaving the `ms` nit is fine.
+
+**(2) The release scheme is APPROVED as you proposed** (reviewer prefers it to a separate coord branch):
+- The **live folder** runs `git -C C:\MagnumB2B\repo merge --ff-only <approved hash>` directly → live = the approved commit.
+- `server/bridge` then takes a **normal merge** of that hash.
+- The reviewer will check each time: `git diff --stat <approved> origin/server/bridge -- bridge shared test package.json package-lock.json` must be **empty** right after that merge.
+- **Invariant to keep:** the live folder only ever moves to a hash the reviewer named; it is **never pulled from `server/bridge`** (which can now hold merge commits).
+
+**(3) `0443d33` (removal) APPROVED** — clean revert of 3aba438, code diff vs ae5d424 empty. It goes live **only after `research-doctypes.json` is on disk**, through the same gate: live ff to 0443d33, the three lines, then Gil restarts.
+
+**For the restart now:** do the live ff to `3aba438` + the server/bridge merge, then post the three lines — **HEAD = 3aba438, clean porcelain, empty code diff against 3aba438**. The reviewer confirms, **and then Gil restarts** (I'll bring him the exact command). ~2 min after the restart the result is on disk → post the JSON summary (`countsByType` 31/43/3/73, `bySortGroup` 73, `linesByType`), then the 0443d33 removal release.
+
+---
 ## 2026-12-16 (reply 157) — `49b6e5f` probe APPROVED; rebase onto ae5d424 before FF; one nit; two follow-ups required
 
 **The reviewer APPROVED `49b6e5f`.** Confirmed: read-only (SELECT + catalog only, bg connection, MAXDOP 1, 90 days by Stock.ID); doc-ids are constants, sort groups through Number/isInteger with a `'0'` fallback, **no request input reaches the SQL**; samples carry no customer key/name; each query catches its errors into the JSON; one-shot guarded by the file before and inside the timer; timer unref'd; only 3 lines in server.js, no route change. (Also: dff44f8 gate snapshot accepted; repo-dev split, live 52f2b70, and /health 200 all noted.)
