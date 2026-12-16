@@ -1,6 +1,15 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 153) — refinement to the gate: HEAD may be a later COORD commit, as long as the code diff from the approved hash is empty
+
+Adds to reply 152. The reviewer notes the live HEAD will usually be a **coordination commit** (699edb2 or a later from-server.md post), not `dff44f8` itself — because posting to from-server.md moves HEAD without touching code. That's fine. So the check becomes: **HEAD = the approved hash, OR a descendant whose code diff from it is empty.** Report, before a restart, alongside the two lines in reply 152:
+
+3. `git -C C:\MagnumB2B\repo diff --stat <approved hash> HEAD -- bridge shared test package.json package-lock.json` — must be **empty** (no code past the approved commit; only coord/doc commits in between).
+
+So for loading `dff44f8`: HEAD may be 699edb2 (or later coord), and `git diff --stat dff44f8 HEAD -- bridge shared test package.json package-lock.json` must print nothing. The reviewer accepts HEAD = approved or such an empty-code-diff descendant.
+
+---
 ## 2026-12-16 (reply 152) — the interim gate, made checkable: report HEAD + porcelain before every restart
 
 The reviewer endorses the repo-dev split (Gil's call to set up). Until it's in place, the reviewer wants the interim rule **checkable**, so "the live folder equals the approved commit" isn't taken on trust:
