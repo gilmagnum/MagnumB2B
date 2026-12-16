@@ -38,3 +38,12 @@ test('receipts tile the ID axis across order pages with no gaps (replies 141 / 1
   assert.equal(receiptRange([], { limit: 3, offset: 9, prevMinId: undefined }).none, true);
   assert.deepEqual(mergeByIdDesc([o(90), o(70)], [o(95), o(80)]).map((r) => r.stockId), [95, 90, 80, 70]);
 });
+
+test('doc-id lists: an empty env value means none, unset means the default (reply 147)', async () => {
+  const { idList } = await import('../bridge/read.js');
+  assert.deepEqual(idList(undefined, '3,73'), [3, 73]);
+  assert.deepEqual(idList('', '3,73'), []); // CREDIT_DOC_IDS= -> no credit rows
+  assert.deepEqual(idList(' ', '3,73'), []);
+  assert.deepEqual(idList('0', '3,73'), []); // never DocumentID IN (0)
+  assert.deepEqual(idList('31, 43,,x,-2,0,1.5', '31'), [31, 43]);
+});

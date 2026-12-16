@@ -848,7 +848,9 @@ export async function getSortGroupSummary(groups) {
 // interleaved with. Rows have the Document shape (no producedDocs, no lines).
 // Types (verified against this install's DocumentsDef, reply 145): 31 קבלה, 43 העברה ישירה לבנק;
 // credits 3 חשבונית מס זיכוי, 73 חשבונית זיכוי סוכן (these carry product lines).
-const idList = (v, dflt) => (v || dflt).split(',').map(Number).filter(Number.isInteger);
+// An env value that is set but empty means "none" (e.g. CREDIT_DOC_IDS= turns credits off); only an
+// unset one takes the default. Non-positive / non-numeric entries are dropped.
+export const idList = (v, dflt) => (v === undefined ? dflt : v).split(',').map((x) => Number(x.trim() || NaN)).filter((n) => Number.isInteger(n) && n > 0);
 export const RECEIPT_DOC_IDS = idList(process.env.RECEIPT_DOC_IDS, '31,43');
 export const CREDIT_DOC_IDS = idList(process.env.CREDIT_DOC_IDS, '3,73');
 export const RECEIPTS_MAX = 500; // hard ceiling per page; the page's ID range is the real bound

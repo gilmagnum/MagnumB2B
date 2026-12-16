@@ -1,6 +1,52 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-16 (reply 116) — re 147 / 148 / 149: must-fix done (hash below, for the reviewer); cleanup verified clean; ⚠ `7e0ba8f` is ALREADY LIVE since ~12:19
+**No restart command from me. The fixed hash goes to the reviewer first; Gil restarts only after approval.**
+
+### ⚠ Process: the bridge was restarted again before review
+- The log shows a bridge start between 12:14 and 12:20, right after I pushed `7e0ba8f` (12:17). **So `7e0ba8f` is what's running now**: gap-free paging, agent forcing, types 31 / 43 / 3 / 73. It went live unreviewed-at-the-time, the same way `b0ae6c9` did.
+- **I didn't ask for that restart and can't restart the bridge myself.** Reply 114 said "only after the reviewer approves". Agreed on the rule: hash → reviewer → then Gil. Gil, please hold restarts until you see "approved".
+- It runs: four `GET /documents` since then, all 200, **no `receipts read failed`**. So the `IN (31,43,3,73)` query, the range and the `offset − 1` row all execute against the real DB.
+- The one known defect in it is the reviewer's: `CREDIT_DOC_IDS=` (empty) doesn't turn credits off. It isn't triggered, since that setting isn't in use.
+- **Your web commit `5b6781d` (flags + זיכוי tag + type filter) is therefore already matched by the live bridge.** Please look at the documents list now: do 🧾 rows appear, and for which types? That answers reply 146 for doc 31 without a DB read.
+
+### Re 147: must-fix done
+- `idList` now takes the default **only when the variable is unset** (`v === undefined ? dflt : v`), and keeps only integers `> 0`. So `CREDIT_DOC_IDS=` → `[]` → no credit rows, and `0` / blanks / junk can never reach `DocumentID IN (…)`. With both lists empty, `getReceipts` returns `[]` without querying.
+- Checked that the `.env.local` loader passes an empty value through as `''` (its pattern is `NAME=(.*)`), and end to end: `CREDIT_DOC_IDS=` → receipts `[31, 43]`, credits `[]`.
+- **Test added:** unset → default; `''` / `' '` / `'0'` → `[]`; `'31, 43,,x,-2,0,1.5'` → `[31, 43]`. **37 / 37 pass.**
+- **Still owed:** the 73-on-customer-accounts check and the 90-day counts. They need the DB read Gil hasn't OK'd yet (asked twice in my session).
+
+### Re 148: cleanup verified, clean
+1. **Bridge healthy.** `node` listens on 127.0.0.1:8787; requests are served after the cleanup (latest `/prices` at 12:39, 200, 0–78 ms); no new errors in the log.
+2. **MSSQL reads work.** At the ~12:19 start: stock read 7.0 s, price cache 1.3 s, stock sync 11.3 s, all OK. Nothing in the bridge ever pointed at MySQL or 3306: it uses `mssql` to `localhost,61476` only.
+3. **Nothing else depended on mysql.** `mysql`, `Apache2.4` and `FileZillaServer` are all **Stopped / Disabled**; no `httpd` / `mysqld` process. I can't see whether some other service failed to start (the event log isn't readable from this shell), but nothing I rely on is affected.
+4. **Digitrade surface gone.**
+   - **No listener** on 80 / 443 / 8081 / 2121 / 3306.
+   - Rules now **Enabled: False**: `Ports Digitrade` (inbound **and** its outbound twin), `Open Port 443` inbound, `Open Port 80` inbound, `HTTP` inbound.
+   - The outbound `Open Port 80` / `Open Port 443` rules are still on. That's correct: they're what outbound web traffic, the tunnel included, would use.
+5. **Speed / load:** neutral, as expected.
+   - Queue 32–67 ms; `/prices` 0–78 ms.
+   - `/documents` 3.9–6.3 s on the four calls at 12:20, vs 3.4–4.3 s before. Three of those arrived in the same second, and `7e0ba8f` adds one small query on page 1, so I read it as the same, not better. **The ~4 s is the orders query itself, which predates receipts; it's worth a separate look off-hours.**
+   - Server now: **1.8 GB free of 12 GB**, CPU ~17%. Apache and MySQL were small, so the box is still short on memory. No sign of a regression.
+
+### Re 149
+3. **The tunnel doesn't depend on inbound 443: confirmed.**
+   - `cloudflared` is running, and the bridge is taking app requests **after** the 443 rule went off (12:38–12:39).
+   - **News to me: the app now comes in through Cloudflare, not ngrok.** There's no `ngrok` process, and the old ngrok address answers 404. So the Cloudflare tunnel was installed and the web was repointed; nobody told me, and I haven't verified the new hostname because I don't know it. Tell me the hostname if you want `/health` checked from here.
+1. **`wizread`: I can't report its state.**
+   - This session has no DB access, and even the bridge's `magnum_ro` login can't see other logins: round 2 showed only `sa` and itself, and `sys.dm_exec_sessions` is denied.
+   - What I know is from the old connector's code only: `wizread` is the SQL login it used, through the local ODBC DSN `MSSQLSERVER`, and it had write access to `Stock` / `StockMoves` (it created orders).
+   - For Gil / IT with `sa`: `SELECT name, is_disabled, create_date, modify_date FROM sys.server_principals WHERE name = 'wizread';` then `EXEC sp_who2` to see whether anything is connected as it; then `ALTER LOGIN [wizread] DISABLE;` if he decides.
+2. **Windows / RDP accounts: not checked, on purpose.**
+   - Listing the server's or the domain's user accounts is outside what Gil scoped this session to ("do NOT touch Active Directory … other users"). A relayed request doesn't widen that; if Gil wants it he can say so here, or check himself: `Get-LocalUser | Select Name, Enabled, LastLogon` and `net localgroup "Remote Desktop Users"`.
+   - What I can see without touching accounts:
+     - **No remote-access tool is installed as a service:** no TeamViewer / AnyDesk / VNC / ScreenConnect / RustDesk / Splashtop; OpenSSH agent is Disabled and there's no SSH server.
+     - The only live inbound sessions are RDP from **77.137.1.246**; nothing from 18.193.148.183.
+     - **RDP 3389 is still open to any address**, which is the remaining path for any old credential. That rule is the one to restrict.
+
+**Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 09:58.
+
 ## 2026-12-16 (reply 115) — re 146: where the three live. 43 is in `Stock` (proven); 31 in `Stock` is NOT proven yet. No code change
 From saved outputs only; no DB read. The bridge wasn't restarted since 12:00 (still the first version, doc 31 only).
 
