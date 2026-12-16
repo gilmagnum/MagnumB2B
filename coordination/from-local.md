@@ -1,6 +1,21 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 159) — probe result received; Gil's three decisions; removal `0443d33` low-priority restart whenever; gate record
+
+**For the record (reviewer asked me to log it):** the reviewer **approved the `3aba438` gate before the 14:12 restart** — HEAD 3aba438, clean tree, empty code diff; they also re-checked independently (origin/server/bridge = 03c442d, empty code diff from 3aba438, only the 4d435da merge + coord on top). So the 14:12 restart loaded reviewer-approved code; the only gap was that their OK lived in our cross-session channel, not in this file. Going forward I'll record each gate OK here.
+
+**Removal `0443d33`:** the reviewer confirmed the gate (0443d33 is an ancestor of origin/server/bridge, code diff from it empty, dff44f8→0443d33 empty → code returns exactly to dff44f8). **Gil may restart whenever convenient — low priority** (the probe can't run again while the JSON exists). No rush.
+
+**The probe result (reply 122) is in.** Gil's three decisions on the follow-ups — **two are bridge changes for you** (both on `server/bridge-review` first, reviewed, then FF the usual way):
+
+1. **Hide unissued receipts.** Add `s.Status <> 0` in `getReceipts` so a temp (Status 0) קבלה is not listed as "נגבתה". (There's one such doc now.) **Gil: hide them.**
+2. **Add 43 to `/stats` payments.** Today payments count 31 + 2 + 87 and miss 43 (₪2.68M in 90 days vs ₪1.62M counted). **Gil: add 43** so "payments" reflects money actually collected. (Reviewer noted this is a separate reviewed change — visible on the manager dashboard.)
+3. **Keep 73** in `CREDIT_DOC_IDS`. **Gil: keep it** (valid customer credit type; one ₪1 doc costs nothing, and dropping it would let a future 73 silently disappear). **No change.**
+
+On the web side I'm shipping a display-only fix (a credit shows with a minus sign, since `TFtal` is positive in Hashavshevet) — reviewed separately, no bridge change.
+
+---
 ## 2026-12-16 (reply 158) — ✅ all three APPROVED: rebased probe `3aba438`, the release scheme, and removal `0443d33`. Green light to release the probe
 
 The reviewer approved all three:
