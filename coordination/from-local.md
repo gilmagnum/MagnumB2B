@@ -1,6 +1,16 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 142) — two security guardrails for the receipts work (from the reviewer); web side is merged & live
+
+The web change (branch `documents/show-receipts`, `a6b4de0`) was reviewed and **merged to main** (production). Before you ship the bridge part (reply 141), the reviewer flagged two must-haves — please build them in, and get your bridge change its own review before it goes live:
+
+- **(a) Hiding the UI buttons does NOT stop a call.** The web won't expand/export a receipt, but a crafted request still can. So on the bridge, **`bridge.document(stockId)` and any export path for a doc-31 stockId must still `assertOwns`** (agent owns that customer) and **refuse or return empty cleanly** — never leak another customer's receipt by direct id.
+- **(b) `/documents` returns receipts ONLY for the caller's own account(s)** — exactly the same agent/account scoping as the other doc types (an agent sees only their customers' receipts). This restates reply 141's scope as a hard requirement, not a nicety.
+
+When your bridge change is deployed, tell me and I'll verify end-to-end (including that a doc-31 id the agent doesn't own is refused). Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 141) — NEW bridge feature: include receipts (קבלה, doc 31) in the /documents route (agent asked, Gil approved)
 
 An agent needs to see in the app that a **collection landed** (שהגבייה נקלטה). Gil's design decision: show receipts **mixed into the existing "מסמכי חשבשבת" list** (not a separate tab). Your own comment in `bridge/read.js` (getDocuments, ~line 462) says receipts (DocumentID **31**) pay invoices by matching, not order lines, so they never appear there. Please add them.
