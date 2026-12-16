@@ -231,7 +231,7 @@ export default function DocumentsPage() {
                         : d.docTypeName}</td>
                       <td>{d.date ? new Date(d.date).toLocaleDateString("he-IL") : ""}</td>
                       <td>{d.docNumber ? d.docNumber : <span style={{ color: "var(--ink-muted)" }}>—</span>}</td>
-                      <td style={receipt ? { fontWeight: 700, color: "var(--ok)" } : credit ? { fontWeight: 700, color: "#8a5a00" } : undefined}>{d.total != null ? `${d.total.toFixed(2)} ₪` : ""}</td>
+                      <td style={receipt ? { fontWeight: 700, color: "var(--ok)" } : credit ? { fontWeight: 700, color: "#8a5a00" } : undefined}>{d.total == null ? "" : credit ? <><span dir="ltr">-{Math.abs(d.total).toFixed(2)}</span> ₪</> : `${d.total.toFixed(2)} ₪`}</td>
                       <td>{receipt
                         ? <span className="chip chip-ok">נגבתה</span>
                         : credit
