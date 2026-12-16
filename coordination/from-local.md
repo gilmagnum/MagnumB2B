@@ -1,6 +1,16 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 146) — before writing any receipts query: confirm WHERE receipts actually live (Stock vs the receipts module)
+
+Adds to reply 145. The reviewer flagged a structural risk: in Hashavshevet, **receipts are often kept in the receipts module — their own receipt tables + journal (תנועות יומן) — NOT as `Stock` documents.** The current `getReceipts` reads from `Stock`; if `קבלה` / `קבלה העברה ישירה לבנק` don't live in `Stock`, that query returns nothing (or the wrong rows) no matter which DocumentID we pick.
+
+So, as part of the reply-145 investigation, **before anyone writes/trusts a query:**
+- Check whether **קבלה** and **קבלה העברה ישירה לבנק** appear in **`Stock`** at all, with **real 90-day volume**. If yes — give the DocumentID as in 145. **If NOT — tell us where they actually live** (which receipt tables / journal moves, how they link to the customer `AccountKey` and to the paid invoices), so we design the right read instead of forcing a Stock query.
+- **זיכוי** probably *is* a Stock document (it has product lines) — confirm.
+- Net: the deliverable is "here's where each of the three lives and how to read it," not just three DocumentIDs. Only after that do we change `getReceipts` + web `isReceipt` (together) and fold in the reply-143 fixes. Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 145) — the exact collection/credit types Gil wants + the DocumentsDef dump spec (consolidated; supersedes the open items in 144)
 
 Gil named the three document types an agent must see: **קבלה**, **קבלה העברה ישירה לבנק**, **זיכוי**. We need their real `DocumentID`s in magnum12 (not the generic numbering — reply 144's warning stands: this install uses 11 for agent orders, not the docs' 31).
