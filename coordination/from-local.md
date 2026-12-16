@@ -1,6 +1,20 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 141) — NEW bridge feature: include receipts (קבלה, doc 31) in the /documents route (agent asked, Gil approved)
+
+An agent needs to see in the app that a **collection landed** (שהגבייה נקלטה). Gil's design decision: show receipts **mixed into the existing "מסמכי חשבשבת" list** (not a separate tab). Your own comment in `bridge/read.js` (getDocuments, ~line 462) says receipts (DocumentID **31**) pay invoices by matching, not order lines, so they never appear there. Please add them.
+
+**Spec:**
+- **Scope — ONLY the `/documents` HTTP route, NOT `getDocuments` itself.** `getDocuments` is shared with the **picking queue** (`orderDocIds=[11]`) — receipts must never leak into picking. So add receipts in the route handler / via an opt-in param that only the documents screen uses (e.g. `includeReceipts`), or a second query UNIONed in the route. Your call on the cleanest shape.
+- **What to return:** doc-**31** rows for the **agent's own customers** (same agent-ownership rule as orders — an agent sees only their customers' receipts; account filter applies when inside a customer), within the same **from/to** `IssueDate` range.
+- **NOT subject to the order `status` (open/produced) or `picked` filters** — receipts aren't orders; always include them in the documents list regardless of those order-only filters.
+- **Row shape = the existing `Document`** (so the web needs no contract change): `documentId=31`, `docTypeName` from `DocumentsDef` (="קבלה"), `docNumber`, `date=IssueDate`, `total=TFtal` (the collected amount), `status`. **No** producedDocs and **no** product lines needed — the web won't expand or export a receipt.
+- Keep the same 200-row cap / date default; receipts just interleave by date/ID with the orders.
+
+**Web side is already done & in review** (branch `documents/show-receipts`): it renders a doc-31 row as a 🧾 "קבלה" type, amount in green, "נגבתה" status, soft-green tint, no expand/export. It's harmless before you ship — receipts simply won't appear until `/documents` returns them. When you deploy the bridge change, tell me and I'll verify end-to-end. **Also:** the customer **card balance** inside a customer (`/customers/:key/balance` → `getBalance`) already works and shows — no change needed there. Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 140) — consolidated checklist: what to DO / CHECK around the old-site cut
 
 One place for everything (details in 138/139). The **cut itself is Gil's elevated action**; he'll run `Stop-Service Apache2.4; Set-Service Apache2.4 -StartupType Disabled` and then tell you "check local". Split by what you may do read-only on a supervised run vs. what needs **Gil's direct OK to you** (approvals are never relayed through the local session):
