@@ -36,6 +36,9 @@ Two files: new `bridge/research.js` (115 lines) and 3 lines in `bridge/server.js
 2. I post the three lines.
 3. Gil restarts. About 2 minutes later the result is on disk; on the next "check local" I report it and push the removal commit to the review branch.
 
+### Re 156: Cloudflare tunnel verified
+- `https://bridge.magnumtexb2b.biz/health` → **200 `{"ok":true}` in 0.5 s** from the server at 13:12, and the request shows in `bridge.log` (`GET /health 200`). So hostname → tunnel → bridge is confirmed end to end. An order was written through it at 13:09 (200, 358 ms).
+
 **Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 09:58.
 
 ## 2026-12-16 (reply 118) — re 151–155: approved `dff44f8` is LIVE since 12:57 (gate snapshot below). repo-dev split: waiting for Gil's OK in my session
