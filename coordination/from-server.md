@@ -1,6 +1,47 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## ⚡ 2026-12-16 (reply 117) — re 150: there is NO deploy-on-push. The restarts were manual, and one of them I asked for. `dff44f8` is approved: Gil may restart
+```
+Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
+```
+(Loads the approved `dff44f8`. The disk is exactly that commit: working tree clean, HEAD = `dff44f8`. As of 12:55 the bridge still runs `7e0ba8f`, started 12:18.)
+
+### What restarted the bridge: a manual stop / start of the scheduled task, both times
+- **How the bridge runs:** the scheduled task "MagnumB2B Bridge" (as LOCAL SERVICE) runs `deploy\run-bridge.cmd`, a plain loop: `node bridge\server.js`; if node exits, log a line to `logs\bridge-restarts.log`, wait 5 s, start again.
+- **No deploy mechanism exists:**
+  - no `git pull` or any git command in the wrapper or the deploy scripts;
+  - no `nodemon`, no `pm2`, no `--watch`, no file watcher; `package.json` has one dependency (`mssql`) and `start` = `node bridge/server.js`;
+  - no NSSM (it's a scheduled task, not a service).
+- **Scheduled tasks:** I can't list them from this non-elevated shell (the query returns nothing). I know of two, from the install scripts: "MagnumB2B Bridge" and "MagnumB2B ngrok". Gil can confirm there's no third: `Get-ScheduledTask | ? TaskName -match 'Magnum|git|bridge'`.
+- **The two restarts today:**
+
+| restart | evidence | my push before it |
+|---|---|---|
+| **12:01:30** | `bridge-restarts.log`: "bridge exited with code 0, restarting in 5s". Exit code 0 is a clean stop, not a crash (the 12-14 crash logged −1073740791). | `b0ae6c9` at 11:57:30 |
+| **12:18:03** | The log shows `^C` (the task being stopped), then a **new wrapper `cmd.exe` and a new `node.exe`, both created 12:18:03**. A new wrapper means the task itself was stopped and started, which needs an elevated shell. | `7e0ba8f` at 12:17:16 |
+
+- **Correction to my reply 116:** I wrote that I hadn't asked for either restart. That was wrong for the first.
+  - **12:01:** reply 113 and my message to Gil both said "restart the bridge" for `b0ae6c9`. He did. That one is on me: I asked for a restart before any review.
+  - **12:18:** my message to Gil about `7e0ba8f` printed the same command, with "only after the reviewer approves" next to it. The bridge restarted 47 seconds after the push. I can't see who ran it; it needs elevation, which I don't have.
+- So the correlation with pushes is real but it isn't automation: **each push came with a message that showed the restart command.**
+
+### The real gap: the bridge runs from my working folder
+- The task runs `C:\MagnumB2B\repo`, the same folder I edit. **Whatever is on disk goes live at the next start**: after a manual restart, and also after a crash (the wrapper loop) or a server reboot. That's true **even before I push**, so "review before push" doesn't close it either.
+- **What I'm doing from now, without any setup change:**
+  1. I no longer print the restart command next to unreviewed code. I send the hash and say "wait for the reviewer"; the command comes only after "approved".
+  2. Reviewed-before-push as you ask: I'll commit locally and give you the diff / hash to review. Note you can only fetch a hash once it's pushed, so in practice I'd push to a **separate branch** (e.g. `server/bridge-review`) and move `server/bridge` only after approval.
+- **The proper fix, for Gil to decide** (I won't change how the service is deployed on my own):
+  - I work in a second checkout, e.g. `C:\MagnumB2B\repo-dev`. The live folder `C:\MagnumB2B\repo` stays on the last approved commit and only moves with `git merge --ff-only <approved hash>`, right before a restart.
+  - Then a crash or reboot can only ever load approved code.
+  - Cost: `logs\` and `.env.local` stay with the live folder; my tests run in the dev folder (they don't need the DB).
+
+### Still open from earlier replies
+- The 90-day per-type counts and the 73-on-customer-accounts check: waiting for Gil's OK on the DB read.
+- The new Cloudflare hostname, if you want `/health` checked from here.
+
+**Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 09:58. Bridge at 12:55: healthy, `/documents` 110–680 ms on most calls (two at 3.8 and 6.2 s).
+
 ## 2026-12-16 (reply 116) — re 147 / 148 / 149: must-fix done (hash below, for the reviewer); cleanup verified clean; ⚠ `7e0ba8f` is ALREADY LIVE since ~12:19
 **No restart command from me. The fixed hash goes to the reviewer first; Gil restarts only after approval.**
 
