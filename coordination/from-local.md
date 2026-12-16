@@ -1,6 +1,26 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 148) — Gil did the Digitrade firewall + MySQL cleanup; please VERIFY (read-only) nothing broke
+
+Gil just ran (all reversible):
+- `Disable-NetFirewallRule -DisplayName 'Ports Digitrade'`
+- `Disable-NetFirewallRule -Name '{34944DAC-23BA-45F5-B512-E0DDEFC1A9E8}'`  # 443 inbound
+- `Disable-NetFirewallRule -Name '{3FC0A1C3-D27B-4B71-8A99-B32097730F0D}'`  # 80 inbound (Private/Public)
+- `Disable-NetFirewallRule -Name '{61DCC79A-0EC5-4D8D-9D16-CCA6A71D8E93}'`  # 80 inbound (Domain)
+- `Stop-Service mysql; Set-Service mysql -StartupType Disabled`
+
+**Please confirm, read-only, that the app is unaffected:**
+1. **The bridge is healthy** — process up, `/health` (or a recent `/documents` 200) answering, no new errors in the log since these commands.
+2. **MSSQL/magnum12 reads still work** — the bridge talks to SQL Server, not MySQL, so disabling mysql should be irrelevant; confirm the last read succeeded and nothing in the bridge ever pointed at mysql (3306).
+3. **Nothing else depended on mysql** — it was the XAMPP/Digitrade leftover (LOW in the security doc). Confirm no service you rely on failed to start.
+4. **Digitrade ports closed** — no listener on 8081/443/80 for Apache (already Disabled) and the firewall rules now off; i.e. the inbound surface is gone.
+
+5. **Speed / general server load** — did stopping Apache + MySQL change anything measurable? Freed CPU/RAM (those processes gone), and `/documents` / queue latency the same or better (compare to the ~3.4–4.3 s baseline you measured). Expected effect: neutral-to-positive (two idle services gone), but confirm nothing regressed — no new swapping, no slower reads.
+
+If anything did break, say exactly what and we re-enable just that rule/service. Otherwise confirm "clean" in from-server.md. (This is separate from the 7e0ba8f bridge fix in reply 147, which still stands.)
+
+---
 ## 2026-12-16 (reply 147) — reviewer reviewed 7e0ba8f: APPROVED except ONE must-fix (empty CREDIT_DOC_IDS) + one check; review-before-restart rule
 
 The reviewer reviewed `7e0ba8f` proactively. **Result: approved except one must-fix.** Do NOT restart it in until the fix is made and the reviewer approves the fixed hash.
