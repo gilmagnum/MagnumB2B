@@ -13,17 +13,28 @@ test('parent stock = max(own, 0) + sum of non-negative children', () => {
   assert.equal(out.get('C2'), -3); // children keep their own balance
 });
 
-test('receipts interleave within the orders page range (reply 141)', async () => {
+test('receipts tile the ID axis across order pages with no gaps (replies 141 / 143)', async () => {
   const { receiptRange, mergeByIdDesc } = await import('../bridge/read.js');
   const o = (id) => ({ stockId: id });
-  // first page, full: receipts newer than the page's oldest order, no upper bound
+  const orderIds = [90, 80, 70, 60, 50, 40, 30]; // pages of 3: [90,80,70] [60,50,40] [30]
+  const receiptIds = [95, 85, 65, 55, 35, 20]; // 65 sits BETWEEN page 1 (min 70) and page 2 (max 60)
+  const limit = 3;
+  const shown = [];
+  for (let offset = 0; offset <= 9; offset += limit) {
+    const page = orderIds.slice(offset, offset + limit).map(o);
+    const r = receiptRange(page, { limit, offset, prevMinId: offset > 0 ? orderIds[offset - 1] : undefined });
+    if (r.none) continue;
+    shown.push(...receiptIds.filter((id) => (r.minId === undefined || id > r.minId) && (r.maxId === undefined || id < r.maxId)));
+  }
+  assert.deepEqual(shown, receiptIds); // every receipt exactly once, in order
+
   assert.deepEqual(receiptRange([o(90), o(80), o(70)], { limit: 3, offset: 0 }), { maxId: undefined, minId: 70, none: false });
-  // middle page: strictly inside the page
-  assert.deepEqual(receiptRange([o(60), o(50), o(40)], { limit: 3, offset: 3 }), { maxId: 61, minId: 40, none: false });
-  // last (short) page: everything older too
-  assert.deepEqual(receiptRange([o(30)], { limit: 3, offset: 6 }), { maxId: 31, minId: undefined, none: false });
-  // no orders at all on the first page: all receipts; past the end: none
+  assert.deepEqual(receiptRange([o(60), o(50), o(40)], { limit: 3, offset: 3, prevMinId: 70 }), { maxId: 70, minId: 40, none: false });
+  assert.deepEqual(receiptRange([o(30)], { limit: 3, offset: 6, prevMinId: 40 }), { maxId: 40, minId: undefined, none: false });
+  // an exactly-full last page: the next (empty) page still returns everything older
+  assert.deepEqual(receiptRange([], { limit: 3, offset: 3, prevMinId: 70 }), { maxId: 70, minId: undefined, none: false });
+  // no orders at all: page 1 gets all receipts; far past the end: none
   assert.deepEqual(receiptRange([], { limit: 3, offset: 0 }), { maxId: undefined, minId: undefined, none: false });
-  assert.equal(receiptRange([], { limit: 3, offset: 9 }).none, true);
+  assert.equal(receiptRange([], { limit: 3, offset: 9, prevMinId: undefined }).none, true);
   assert.deepEqual(mergeByIdDesc([o(90), o(70)], [o(95), o(80)]).map((r) => r.stockId), [95, 90, 80, 70]);
 });

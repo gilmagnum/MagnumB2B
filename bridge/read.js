@@ -846,10 +846,17 @@ export async function getSortGroupSummary(groups) {
 // which the picking queue shares. Same customer/agent/date/search rules as orders; cancelled
 // receipts are left out. minId / maxId bound them to the ID range of the orders page they are
 // interleaved with. Rows have the Document shape (no producedDocs, no lines).
-export const RECEIPT_DOC_ID = 31;
-export async function getReceipts({ agent, account, q, from, to, minId, maxId, limit = 50 } = {}) {
-  const params = { limit: Math.min(Math.max(Number(limit) || 50, 1), 200) };
-  let where = `s.DocumentID = ${RECEIPT_DOC_ID} AND ISNULL(s.DocCancel, 0) = 0
+// Types (verified against this install's DocumentsDef, reply 145): 31 קבלה, 43 העברה ישירה לבנק;
+// credits 3 חשבונית מס זיכוי, 73 חשבונית זיכוי סוכן (these carry product lines).
+const idList = (v, dflt) => (v || dflt).split(',').map(Number).filter(Number.isInteger);
+export const RECEIPT_DOC_IDS = idList(process.env.RECEIPT_DOC_IDS, '31,43');
+export const CREDIT_DOC_IDS = idList(process.env.CREDIT_DOC_IDS, '3,73');
+export const RECEIPTS_MAX = 500; // hard ceiling per page; the page's ID range is the real bound
+export async function getReceipts({ agent, account, q, from, to, minId, maxId } = {}) {
+  const docIds = [...RECEIPT_DOC_IDS, ...CREDIT_DOC_IDS];
+  if (!docIds.length) return [];
+  const params = { limit: RECEIPTS_MAX };
+  let where = `s.DocumentID IN (${docIds.join(',')}) AND ISNULL(s.DocCancel, 0) = 0
     AND a.SortGroup IN (${CUSTOMER_SORT_GROUPS.map(Number).join(',')})`;
   if (agent) {
     where += ' AND a.Agent = @agent';
@@ -894,18 +901,24 @@ export async function getReceipts({ agent, account, q, from, to, minId, maxId, l
      WHERE ${where} ORDER BY s.ID DESC`,
     params,
   );
-  return rows.map((o) => ({ ...toDocumentRow(o, []), isReceipt: true }));
+  if (rows.length >= RECEIPTS_MAX) console.warn(`receipts: page capped at ${RECEIPTS_MAX} rows (older ones in this range left out)`);
+  return rows.map((o) => ({
+    ...toDocumentRow(o, []),
+    ...(CREDIT_DOC_IDS.includes(o.DocumentID) ? { isCredit: true } : { isReceipt: true }),
+  }));
 }
 
-// Pure (exported for tests): interleave receipts into one page of orders, newest first. The page's
-// own ID range decides which receipts belong to it, so paging stays consistent:
-//   first page (offset 0) -> no upper bound; a short page (fewer orders than the limit) -> no lower bound.
-export function receiptRange(orders, { limit, offset }) {
+// Pure (exported for tests): which receipts belong to one page of orders (newest first). Pages tile
+// the ID axis with no gaps: page k covers (min_k, min_k-1) where min_k-1 = the previous page's
+// lowest order ID (prevMinId: the order at offset - 1).
+//   first page (offset 0) -> no upper bound; a short or empty page -> no lower bound (everything older);
+//   offset > 0 with no previous order (far past the end) -> none.
+export function receiptRange(orders, { limit, offset, prevMinId }) {
   const ids = orders.map((o) => o.stockId);
   return {
-    maxId: offset > 0 && ids.length ? Math.max(...ids) + 1 : undefined,
+    maxId: offset > 0 ? prevMinId : undefined,
     minId: ids.length >= limit ? Math.min(...ids) : undefined,
-    none: offset > 0 && !ids.length, // past the last orders page: its receipts were already shown
+    none: offset > 0 && !Number.isInteger(prevMinId),
   };
 }
 export const mergeByIdDesc = (orders, receipts) => [...orders, ...receipts].sort((x, y) => y.stockId - x.stockId);

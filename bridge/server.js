@@ -246,7 +246,7 @@ const routes = [
     const status = query.get('status') ?? 'all';
     if (!['all', 'open', 'produced'].includes(status)) throw new HttpError(400, 'BAD_REQUEST', 'סטטוס לא תקין');
     const filter = {
-      agent: Number(query.get('agent') || 0),
+      agent: listAgent(caller, query), // H1: role agent = always their own number
       account: query.get('account')?.trim() || undefined, // exact customer, wins over q
       from: parseDayParam(query.get('from'), 'from'),
       to: parseDayParam(query.get('to'), 'to'),
@@ -255,33 +255,37 @@ const routes = [
     const limit = Math.min(Math.max(Number(query.get('limit') ?? 50) || 50, 1), 200);
     const offset = Math.max(Number(query.get('offset') ?? 0) || 0, 0);
     const orders = await read.getDocuments({ ...filter, status, limit, offset });
-    // Receipts (קבלה, doc 31 - reply 141): only here, never in the picking queue; not subject to the
-    // order status filter; interleaved by ID within this page's range. receipts=0 leaves them out.
-    // Receipts are money data, so the bridge scopes them itself (H1): managers by the query's agent,
-    // an agent always by their own number, pickers / unknown callers never.
-    const receiptAgent = caller.unrestricted ? filter.agent : caller.role === 'agent' ? caller.agent : null;
-    if (query.get('receipts') === '0' || receiptAgent === null || (!caller.unrestricted && !receiptAgent)) return orders;
-    const range = read.receiptRange(orders, { limit, offset });
-    if (range.none) return orders;
+    // Receipts and credits (replies 141 / 145): only here, never in the picking queue; not subject to
+    // the order status filter; interleaved by ID. receipts=0 leaves them out. Money data, so only
+    // managers (by the query's agent) and agents (their own number, forced above); pickers / unknown never.
+    if (query.get('receipts') === '0' || !(caller.unrestricted || caller.role === 'agent')) return orders;
     // A receipts failure must never take the orders list down with it.
-    const receipts = await read.getReceipts({ ...filter, agent: receiptAgent, minId: range.minId, maxId: range.maxId, limit })
-      .catch((e) => (console.error(`receipts read failed: ${e.message}`), []));
-    return read.mergeByIdDesc(orders, receipts);
+    try {
+      // Page k owns the receipts between its own lowest order and the previous page's lowest order.
+      const prev = offset > 0 ? await read.getDocuments({ ...filter, status, limit: 1, offset: offset - 1 }) : [];
+      const range = read.receiptRange(orders, { limit, offset, prevMinId: prev[0]?.stockId });
+      if (range.none) return orders;
+      const receipts = await read.getReceipts({ ...filter, minId: range.minId, maxId: range.maxId });
+      return read.mergeByIdDesc(orders, receipts);
+    } catch (e) {
+      console.error(`receipts read failed: ${e.message}`);
+      return orders;
+    }
   }],
 
   // Picking queue (read-only). state=waiting (default) | picked; agent=0/missing = all.
-  ['GET', /^\/picking\/queue$/, async ({ query }) => {
+  ['GET', /^\/picking\/queue$/, async ({ query, caller }) => {
     const state = query.get('state') ?? 'waiting';
     if (!['waiting', 'picked'].includes(state)) throw new HttpError(400, 'BAD_REQUEST', 'מצב לא תקין');
     // Cached 30 s per exact query (pickers poll it); cleared by any order write or finish.
     const filter = {
-      agent: Number(query.get('agent') || 0),
+      agent: listAgent(caller, query), // H1: role agent = always their own number
       account: query.get('account')?.trim() || undefined,
       q: query.get('q')?.trim() || undefined,
     };
     // includeProducedToday=1 (manager, picked tab - reply 86): also the picked orders produced today.
     const withProduced = state === 'picked' && query.get('includeProducedToday') === '1';
-    return queueCache.get(query.toString(), async () => {
+    return queueCache.get(`${filter.agent}|${query.toString()}`, async () => {
       const queue = await read.getPickingQueue({ ...filter, state, limit: query.get('limit') ?? 200, offset: query.get('offset') ?? 0 });
       if (!withProduced) return queue;
       const seen = new Set(queue.map((d) => d.stockId));
@@ -467,6 +471,13 @@ const UNRESTRICTED_ROLES = new Set(['admin', 'superadmin', 'system']);
 function callerOf(req) {
   const role = String(req.headers['x-app-role'] ?? '').trim().toLowerCase();
   return { role, agent: Number(req.headers['x-app-agent']) || 0, unrestricted: UNRESTRICTED_ROLES.has(role) };
+}
+// List routes (/documents, /picking/queue): role agent always gets their own number, whatever the
+// query says (hardening, reply 143); an agent without a number gets 403. Others: the query's agent.
+function listAgent(caller, query) {
+  if (caller.role !== 'agent') return Number(query.get('agent') || 0);
+  if (!caller.agent) throw new HttpError(403, 'FORBIDDEN', 'אין הרשאה');
+  return caller.agent;
 }
 const FORBIDDEN_ACCOUNT = () => new HttpError(403, 'FORBIDDEN', 'הלקוח אינו משויך לסוכן');
 // Customer-scoped routes: unrestricted roles all; an agent only their own customers (Accounts.Agent);

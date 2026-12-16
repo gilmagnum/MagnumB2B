@@ -156,10 +156,14 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
   customer returns []). `GET /picking/queue?account=` works the same.
 - `GET /documents?…&from=YYYY-MM-DD&to=YYYY-MM-DD` filters by `date` (Stock.IssueDate), inclusive; either may be omitted; bad format → 400.
 - `GET /documents?agent=&status=all|open|produced&q=&limit=50&offset=0` → `Document[]`, newest first (limit max 200).
-- **Receipts in `GET /documents` (reply 141):** the list also carries receipts (קבלה, `documentId: 31`), interleaved by `stockId`, newest first. Same `Document` shape plus `isReceipt: true`; `total` = the amount collected (`TFtal`), `status` is always `produced`, `producedDocs: []`, `picked: false`.
-  - Same `agent` / `account` / `from` / `to` / `q` filters as orders. **Not** subject to `status`. Cancelled receipts are left out.
-  - Scoped by the caller headers in the bridge itself: admin / superadmin / system by `agent=`; role `agent` always their own `x-app-agent`; picker / unknown role get no receipts.
-  - Paging: receipts ride on the orders page they fall inside by ID, so a page may hold more than `limit` rows (at most `limit` receipts on top). Keep paging by the number of **orders** (rows without `isReceipt`). `receipts=0` leaves them out.
+- **Receipts and credits in `GET /documents` (replies 141 / 145):** the list also carries collection and credit documents, interleaved by `stockId`, newest first. Same `Document` shape; `total` = `TFtal`, `status` = the real status (`produced` once issued), `producedDocs: []`, `picked: false`.
+  - **Receipts, `isReceipt: true`:** `documentId` 31 קבלה, 43 העברה ישירה לבנק (`RECEIPT_DOC_IDS`). Payment-only, no product lines.
+  - **Credits, `isCredit: true`:** `documentId` 3 חשבונית מס זיכוי, 73 חשבונית זיכוי סוכן (`CREDIT_DOC_IDS`). These have product lines; `GET /documents/:id` works for them.
+  - Decide by the flags, not by a hardcoded id.
+  - Same `agent` / `account` / `from` / `to` / `q` filters as orders. **Not** subject to `status`. Cancelled documents are left out.
+  - Only for admin / superadmin / system and role `agent`; picker / unknown role get none. `receipts=0` leaves them out.
+  - Paging: page k carries the receipts between its own lowest order and the previous page's lowest order (page 1: no upper bound; a short or empty page: everything older), so no receipt is lost between pages. A page may hold more than `limit` rows (up to 500 extra); keep paging by the number of **orders** (rows with neither flag).
+- **List scoping (reply 143):** on `GET /documents` and `GET /picking/queue`, role `agent` always gets their own `x-app-agent`, whatever `agent=` says (403 without a number).
   - Never in `/picking/queue`.
   `agent=0`/missing = all (admin). `q` = customer name/accountKey, or a number = order Stock.ID / its DocNumber /
   the DocNumber of a document produced from it. `status`: open = Stock.Status 0, produced = anything else.

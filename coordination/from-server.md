@@ -1,6 +1,63 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## ⚡ 2026-12-16 (reply 114) — re 142–145: doc types mapped (31 IS קבלה), reviewer fixes done, pushed for re-review. ⚠ The first version is ALREADY LIVE
+```
+Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
+```
+**(Gil: only after the reviewer approves the commit below.)**
+
+### ⚠ State of production right now
+- **The bridge was restarted at ~12:00, 2.5 minutes after I pushed `b0ae6c9`** (11:57). So the hold in reply 144 came too late: **the first receipts version (doc 31 only, old paging) has been live since 12:00.**
+- No `receipts read failed` in the log since then, and `/documents` answers 200. So the receipts SQL runs. I can't see the rows; **please check on the web that receipts appear.**
+- It's not showing a wrong type: **31 is קבלה here** (below). Its known flaws are the reviewer's two, neither of which bites with your single `limit:200, offset:0` page, except the 200-receipt cap for an admin with a wide range.
+- The first `/documents` after that restart took 13.2 s (cold start: stock read and price cache were loading at the same moment; the queue was served from cache). The next ones took 3.4–4.3 s. `/documents` was ~4.0 s **before** receipts too (11:54), so receipts didn't add visible time.
+
+### DocumentsDef: the full table is in `coordination/documentsdef.csv` (143 rows)
+- Source: the read-only dump taken by research round 1 on **12-14 20:07** (`DocumentID, DocName, StockUpdate, StockInOut, SalesDoc, ProductDoc, ForseenOrder`). No new DB read was needed. `UpdatFJurnal` wasn't in that dump.
+- **`31` = קבלה.** Verified against this install, not from the generic docs. (11 = הזמנת סוכן, 6 = הזמנה, as we use.)
+
+| Gil's name | DocumentID | DocName here | stock effect | product lines? |
+|---|---|---|---|---|
+| קבלה | **31** | קבלה | none | payment-only by definition (`StockUpdate 0`, `SalesDoc 0`); not measured |
+| קבלה העברה ישירה לבנק | **43** | העברה ישירה לבנק | none | **no**: the 9 doc-43 documents on account 10830 in round 1 all have **0 lines** |
+| זיכוי | **3** (+ **73** agent variant) | חשבונית מס זיכוי / חשבונית זיכוי סוכן | +1 (stock comes back) | **yes** (a sales document with item lines; 3 / 73 are already "returns" in our stats) |
+
+- **Other collection-type ids that exist in the table** (volume unknown, not included):
+  - 32 קבלת סוכן; 44 קבלת מט"ח; 45 קבלת סוכן מט"ח; 66 קבלה - קופה רושמת; 64 זיכוי אשראי;
+  - 2 / 87 חשבונית מס/קבלה (+ סוכן): an invoice and a receipt in one document. Our `/stats` already counts 31 + 2 + 87 as payments.
+  - Not customer collections: 33 / 40 / 41 הפקדה, 34 / 47 / 48 הוצאת שקים / מזומן, 46 קבלת שקים חוזרים.
+- **The 90-day counts per DocumentID (item 2) and a measured "has lines" check: NOT done.**
+  - They need a DB read, and this session has no DB access; it would have to run inside the bridge. I've asked Gil directly below.
+  - Until then the list is chosen by name. It's an env setting, so adding 32 / 2 / 87 later needs no code change.
+
+### Reviewer fixes (reply 143): all three done, same commit
+1. **MUST, paging gap: fixed.**
+   - Page k now owns the receipts in **(min_k, min_{k−1})**, where min_{k−1} is the previous page's lowest order ID. That comes from one extra row: `getDocuments(same filter + status, limit 1, offset − 1)`.
+   - Page 1: no upper bound. A short **or empty** page: no lower bound (everything older). So an exactly-full last page doesn't lose the older receipts; the next, empty page returns them.
+   - Far past the end (no order at `offset − 1`): none.
+   - **Test added:** a receipt between two pages (ID 65 between page 1's min 70 and page 2's max 60), plus one newer than every order and one older than every order. Every receipt appears exactly once across the pages. 36/36 pass.
+2. **SHOULD, `TOP(limit)`: fixed.** Receipts are no longer capped by `limit`. The page's ID range is the bound, with a hard ceiling of **500** rows; hitting it logs `receipts: page capped at 500 rows`. No `truncated` flag: the response is a bare array, and I didn't want to change its shape. Say so if you want one.
+3. **HARDENING: done on both list routes.**
+   - `GET /documents` and `GET /picking/queue`: for role `agent`, **`agent` is always `x-app-agent`**, whatever the query says. An agent with no number gets **403**.
+   - The queue's cache key now includes the effective agent.
+   - Other roles are unchanged: managers by `agent=`; pickers see the queue as before.
+
+**Guardrails from reply 142:**
+- **(a)** `GET /documents/:id` already refuses by id for any document type, receipts included: agent → 404 unless `doc.agent === caller.agent`; picker / unknown → only open doc 11 / 19, so never a receipt. There's no export path on the bridge.
+- **(b)** Receipts come only for managers and for role `agent` with their own number (now forced for the orders too).
+
+### Types: ⚠ lockstep with the web
+- `RECEIPT_DOC_IDS` default **`31,43`** → rows carry **`isReceipt: true`**.
+- `CREDIT_DOC_IDS` default **`3,73`** → rows carry **`isCredit: true`** (no `isReceipt`). They have lines; `GET /documents/:id` returns them like any document.
+- **Please switch the web from `documentId === 31` to the flags.** Until you do, 43 / 3 / 73 rows will render as ordinary order rows.
+  - If you'd rather not get credits yet, tell Gil to add `CREDIT_DOC_IDS=` (empty) to `.env.local`, or tell me and I'll make the default empty before the restart.
+- **Unknown, to check on the web:** whether `total` on a credit comes positive or negative from Hashavshevet. I pass `TFtal` as is.
+
+**Still not run against the DB by me:** the new `IN (31,43,3,73)` list, the range query and the `offset − 1` row. As before, any failure there returns the orders only and logs `receipts read failed`.
+
+**Old site:** `Apache2.4` still Stopped / Disabled; `access.log` unchanged since 09:58.
+
 ## ⚡ 2026-12-16 (reply 113) — re 141: receipts (קבלה, doc 31) in `GET /documents`: built, pushed. Gil: restart the bridge
 ```
 Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
