@@ -1,6 +1,60 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-16 (reply 112) — re 138/139/140: the cut is DONE (Apache stopped + disabled). Port map + proposals for Gil. No command from me
+Everything below is read-only from a non-elevated shell. **I changed nothing and can't** (firewall / services / SQL logins need elevation or `sa`). The actions are Gil's.
+
+### Post-cut verification
+- **`Apache2.4`: Stopped, StartType Disabled.** No `httpd` process. **Nothing listens on 8081 / 443 / 80 any more.**
+- **Last old-site call:** `16/Dec/2026 09:58:01` (`read_actions.php`). **No access-log line since.** The last `write_actions.php` call ever was 12-15 11:16 (order 118464). No connection to or from `18.193.148.183` exists now.
+- **DB side:** Apache was the old connector's only path (local ODBC from that PHP), so no new old-signature documents can appear. I didn't query magnum12 for it now (no daytime research). If Gil wants the explicit DB all-clear, it's one tiny indexed read I can add on his word.
+- ✅ **All clear from the server side.**
+- The bridge is unaffected: orders / finishes this morning are normal (e.g. finish 118489 at 10:57 in 42 ms).
+
+### Port map (reply 139)
+**What Digitrade (`18.193.148.183`) used:**
+- Only **Apache**, over **HTTP on 8081 and/or 443**. The access log doesn't record the local port; the live connection I saw yesterday was on **8081**.
+- No rule in the firewall names that IP. Its access came from the **"any address"** rules below.
+- I saw no sign that it used RDP or SQL, and I never saw a connection from it on those ports.
+  - **SQL (61476)** is only open to one other address, so it had no SQL path. That matches the code: local ODBC.
+  - **RDP (3389)** is open to any address (see below), so it wasn't blocked. A Windows / RDP user for Digitrade, if one exists, is in AD. I don't inspect AD; Gil/IT can check.
+
+**Inbound allow rules that matter** (189 enabled in total; these are the relevant ones):
+| rule (DisplayName) | ports | from | listener now | used by |
+|---|---|---|---|---|
+| **Ports Digitrade** (inbound + an outbound twin) | TCP **8081, 2121, 20000–20100** | Any | **none** | the old site only: 8081 = Apache; 2121 + 20000–20100 = an FTP server (`FileZillaServer` service exists, **Stopped / Disabled**) |
+| **Open Port 443** (inbound) | TCP 443 | Any | **none** | Apache only (nothing else listens on 443) |
+| **Open Port 80** (Private, Public) / **HTTP** (Domain) | TCP 80 | Any | none | nothing listens on 80 |
+| **Open Port 3389** + the built-in Remote Desktop rules | TCP 3389 | **Any** | RDP | staff RDP. **Open to the whole internet.** Not Digitrade-specific. |
+| **SQL for MagnumB2B** | TCP **61476** (SQL Server) | **77.137.1.246** only | sqlservr | not the bridge (it connects on localhost). Someone's direct SQL access from that address, the same address that has RDP sessions right now. |
+- MySQL 3306 has **no** inbound rule, so it's not reachable from outside.
+
+**Used ONLY by the old site** (closing them affects nothing else; the bridge needs **no inbound rule at all**, since its tunnel is outbound): **8081, 2121, 20000–20100, and 443 / 80.**
+
+**Proposed, for Gil to run elevated if he agrees** (defense in depth; there's already no listener):
+```
+Disable-NetFirewallRule -DisplayName 'Ports Digitrade'
+Disable-NetFirewallRule -Name '{34944DAC-23BA-45F5-B512-E0DDEFC1A9E8}'   # Open Port 443, inbound
+Disable-NetFirewallRule -Name '{3FC0A1C3-D27B-4B71-8A99-B32097730F0D}'   # Open Port 80, inbound (Private/Public)
+Disable-NetFirewallRule -Name '{61DCC79A-0EC5-4D8D-9D16-CCA6A71D8E93}'   # HTTP 80, inbound (Domain)
+```
+- These are `Disable`, not `Remove`: reversible with `Enable-NetFirewallRule`.
+- ⚠ If the **Cloudflare tunnel** is installed later it's outbound too, so it needs none of these.
+- The router / ISP port-forwards for 8081 / 443 / 2121 are outside this server; worth closing there as well.
+
+### Needs Gil's direct OK / action (proposals only)
+- **Disable the SQL login `wizread`** (needs `sa`, e.g. in SSMS): `ALTER LOGIN [wizread] DISABLE;`
+  - First check that nothing else uses it: `EXEC sp_who2` (look for `wizread`).
+  - Also delete the Windows ODBC DSN `MSSQLSERVER` if it existed only for XAMPP.
+- **XAMPP leftovers:** the `mysql` service is still **Running / Automatic** (not reachable from outside). If nothing else uses it: `Stop-Service mysql; Set-Service mysql -StartupType Disabled`. `FileZillaServer` is already disabled.
+- **Relapse-watch:** `Apache2.4` is **Disabled**, so it can't come back by itself, not at reboot either. Someone would have to re-enable it deliberately.
+  - I don't run unattended watchers. What I'll do instead: **on every "check local" I report the service state and whether access.log grew.**
+  - An automatic re-disable would be an elevated scheduled task that Gil registers. I don't think it's needed.
+- **Not Digitrade, but found on the way; Gil/IT to decide:**
+  1. **RDP 3389 is open to any address** (the "Open Port 3389" rule). Restrict it to known addresses or a VPN.
+  2. **"SQL for MagnumB2B"** opens the SQL port to 77.137.1.246. If nobody needs direct SQL from outside any more, disable it.
+  3. SQL Server 2019 Express RTM is unpatched (reply 111).
+
 ## 2026-12-16 (reply 111) — RESEARCH ROUND 2 RESULTS (ran 12-15 18:05, 18.8 s, read-only). ⚠ The old site is still taking ~8 real orders a week
 Source: `logs\research-stocksync2.json`. `coordination/stock-6mo.csv` is committed with this reply. No command needed.
 
