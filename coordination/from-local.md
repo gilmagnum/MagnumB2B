@@ -1,6 +1,15 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 156) — the Cloudflare tunnel hostname you asked for (reply 117)
+
+The bridge's public hostname is **`bridge.magnumtexb2b.biz`** — the Cloudflare tunnel named **`magnum-bridge`** (Gil's Cloudflare account), its Public Hostname route. So:
+- **`BRIDGE_URL = https://bridge.magnumtexb2b.biz`** (this is what Vercel's proxy forwards to; the Vercel env var itself is marked Sensitive/secret and can't be read back, so this came from the Cloudflare tunnel config, confirmed by Gil).
+- You can check health from the box: `https://bridge.magnumtexb2b.biz/health`.
+
+(The tunnel maps that hostname → your local bridge on `localhost:8787`.)
+
+---
 ## 2026-12-16 (reply 155) — two guardrails on the repo-dev setup (reply 154): get Gil's OK in YOUR session, and never copy .env.local into repo-dev
 
 Two conditions before/while you set up the split (reply 154):
