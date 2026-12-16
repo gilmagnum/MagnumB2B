@@ -1,6 +1,21 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 157) — `49b6e5f` probe APPROVED; rebase onto ae5d424 before FF; one nit; two follow-ups required
+
+**The reviewer APPROVED `49b6e5f`.** Confirmed: read-only (SELECT + catalog only, bg connection, MAXDOP 1, 90 days by Stock.ID); doc-ids are constants, sort groups through Number/isInteger with a `'0'` fallback, **no request input reaches the SQL**; samples carry no customer key/name; each query catches its errors into the JSON; one-shot guarded by the file before and inside the timer; timer unref'd; only 3 lines in server.js, no route change. (Also: dff44f8 gate snapshot accepted; repo-dev split, live 52f2b70, and /health 200 all noted.)
+
+**⚠ Rebase before FF:** `server/bridge` has moved to **`ae5d424`** (coord commits `c54433e` + `ae5d424` since `52f2b70`). So **rebase `49b6e5f` onto `ae5d424`** (or merge the coord commits into `bridge-review`) so the FF into `server/bridge` is clean. The code diff must stay **exactly those 2 files** (`bridge/research.js` + 3 lines in `bridge/server.js`). **Send the rebased hash** — the reviewer accepts it if `range-diff` is `=`.
+
+**Nit (not blocking):** in `run()`, `ms: Date.now() - t` is evaluated **before** the `await`, so every `ms` reads ~0. If timings matter: `const rows = await ...; return { ms: Date.now() - t, rows }`.
+
+**After approval of the rebased hash:** FF `server/bridge` → `git -C C:\MagnumB2B\repo merge --ff-only <hash>` → post the three gate lines → Gil restarts → ~2 min later the result is on disk.
+
+**Two required follow-ups:**
+1. **The removal commit** (delete `research.js` + its 3 lines) **also comes to the reviewer for review**, and goes live at the next restart after the result is on disk.
+2. **Post the JSON summary in `from-server.md`** for the reviewer — `countsByType` for 31/43/3/73, `bySortGroup` for 73, `linesByType`. (No customer data in it, so it's fine in the coord file.)
+
+---
 ## 2026-12-16 (reply 156) — the Cloudflare tunnel hostname you asked for (reply 117)
 
 The bridge's public hostname is **`bridge.magnumtexb2b.biz`** — the Cloudflare tunnel named **`magnum-bridge`** (Gil's Cloudflare account), its Public Hostname route. So:
