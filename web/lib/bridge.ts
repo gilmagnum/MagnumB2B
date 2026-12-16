@@ -107,10 +107,13 @@ export const bridge = {
   createOrder: (order: NewOrder) =>
     call<{ stockId: number; duplicate?: boolean; status?: string }>(`/orders`, { method: "POST", body: JSON.stringify(order) }),
   // Documents list. agentId 0 => all (admin); else the agent's customers.
-  documents: (agentId: number, opts: { status?: string; q?: string; limit?: number; from?: string; to?: string } = {}) => {
+  documents: (agentId: number, opts: { status?: string; q?: string; account?: string; limit?: number; from?: string; to?: string } = {}) => {
     const p = new URLSearchParams({ agent: String(agentId) });
     if (opts.status) p.set("status", opts.status);
-    if (opts.q) p.set("q", opts.q);
+    // `account` = exact customer: scopes orders AND receipts server-side (wins over q). Use it
+    // when a customer is entered; `q` (free-text LIKE) is for the open search box.
+    if (opts.account) p.set("account", opts.account);
+    else if (opts.q) p.set("q", opts.q);
     if (opts.limit) p.set("limit", String(opts.limit));
     if (opts.from) p.set("from", opts.from);
     if (opts.to) p.set("to", opts.to);

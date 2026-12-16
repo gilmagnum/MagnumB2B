@@ -92,10 +92,18 @@ export default function DocumentsPage() {
   const load = useCallback(async () => {
     if (agentId == null) { setLoading(false); if (role && !managerOrAbove(role)) setErr("למשתמש לא משויך קוד סוכן"); return; }
     setLoading(true); setErr(""); setExpanded(new Set());
-    const effectiveQ = (ctx && onlyCustomer) ? ctx.accountKey : (q.trim() || undefined);
+    // Inside a customer, scope on the server with the EXACT account (covers orders AND receipts);
+    // otherwise q is a free-text name/number search. Previously the account key was sent as q (LIKE),
+    // which let other customers' receipts/orders leak in under a wide range ("הכל").
+    const inCustomer = !!(ctx && onlyCustomer);
     const r = dateRangeFor(datePreset, dateCustom); // server-side date filter when the bridge supports it
     try {
-      setDocs(await bridge.documents(agentId, { status: status === "all" ? undefined : status, q: effectiveQ, limit: 200, from: r?.from, to: r?.to }));
+      setDocs(await bridge.documents(agentId, {
+        status: status === "all" ? undefined : status,
+        account: inCustomer ? ctx!.accountKey : undefined,
+        q: inCustomer ? undefined : (q.trim() || undefined),
+        limit: 200, from: r?.from, to: r?.to,
+      }));
     } catch {
       setErr("הגשר עדיין לא מחובר — רשימת המסמכים תיטען כשהגשר יעלה.");
       setDocs([]);
@@ -107,8 +115,9 @@ export default function DocumentsPage() {
   useEffect(() => { void load(); }, [agentId, status, onlyCustomer, datePreset, dateCustom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const colCount = (ctx && onlyCustomer) ? 8 : 9;
-  // Inside a customer, the bridge q is a LIKE match — enforce the exact accountKey here.
-  const byCustomer = (ctx && onlyCustomer) ? docs.filter((d) => String(d.accountKey) === String(ctx.accountKey)) : docs;
+  // Inside a customer the bridge already scopes by exact account; keep this as a client-side
+  // safety net (trim-tolerant, since Hashavshevet account keys can be space-padded).
+  const byCustomer = (ctx && onlyCustomer) ? docs.filter((d) => String(d.accountKey).trim() === String(ctx.accountKey).trim()) : docs;
   // Date range filter (client-side; default "this month").
   const dr = dateRangeFor(datePreset, dateCustom);
   const dated = dr ? byCustomer.filter((d) => d.date && d.date.slice(0, 10) >= dr.from && d.date.slice(0, 10) <= dr.to) : byCustomer;
