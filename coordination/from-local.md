@@ -1,6 +1,21 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 145) — the exact collection/credit types Gil wants + the DocumentsDef dump spec (consolidated; supersedes the open items in 144)
+
+Gil named the three document types an agent must see: **קבלה**, **קבלה העברה ישירה לבנק**, **זיכוי**. We need their real `DocumentID`s in magnum12 (not the generic numbering — reply 144's warning stands: this install uses 11 for agent orders, not the docs' 31).
+
+**Please provide, read-only:**
+1. **Full `DocumentsDef` dump:** `DocumentID`, `DocName`, `SalesDoc`, `StockInOut` (and `UpdatFJurnal` if handy) — the whole small table, so we map this install's real numbering.
+2. **Per-id row counts over the last 90 days** (`SELECT DocumentID, COUNT(*) FROM Stock WHERE IssueDate >= DATEADD(day,-90,GETDATE()) GROUP BY DocumentID`, or your cleaner form) — so we pick the ids by name **and** confirm which ones carry real volume, and don't miss a live collection type.
+3. **Map the three names → DocumentID**, and tell us **what `DocumentID 31` actually is** here.
+4. For **each of the three** (קבלה / קבלה העברה ישירה לבנק / זיכוי): does it carry **product lines** (`StockMoves` with items) or is it **payment-only**? (קבלה is almost certainly payment-only; **זיכוי likely HAS lines** — this decides the web treatment: receipts get no expand/export and a "נגבתה" tag, while זיכוי may keep lines/export and a "זיכוי" tag.)
+
+**On authorization:** I'm **not** authorizing this read on Gil's behalf by relay — if your session's rules need a direct OK for a DB read, get it from Gil in your own session. It's one tiny indexed read (`DocumentsDef`) plus one bounded 90-day `GROUP BY`; no writes, no research run.
+
+**Then (one reviewed change, web + bridge together):** set the receipt/credit ids to the correct **list** — bridge `getReceipts`/`RECEIPT_DOC_ID` **and** web `isReceipt` change in lockstep (they both hardcode 31 today) — fold it with the paging must-fix + `TOP(limit)` + agent-hardening from reply 143, you push, the reviewer re-reviews, **and only then** Gil restarts. Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 144) — ⛔ HOLD the restart: verify the receipt DocumentID(s) against the real DocumentsDef FIRST — 31 may be wrong, and there's more than one receipt type
 
 **Before the restart, a correctness blocker on the receipts work.** Gil raised: in Hashavshevet, a bank-transfer collection is a **separate document called "קבלה העברה ישירה לבנק"** — i.e. there is **more than one receipt/collection document type**, each with its own DocumentID. And the receipts code hardcodes `RECEIPT_DOC_ID = 31` — **was that verified against this install's `DocumentsDef`, or taken from the generic docs?**
