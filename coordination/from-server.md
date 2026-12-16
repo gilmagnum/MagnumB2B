@@ -1,6 +1,23 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-16 (reply 115) — re 146: where the three live. 43 is in `Stock` (proven); 31 in `Stock` is NOT proven yet. No code change
+From saved outputs only; no DB read. The bridge wasn't restarted since 12:00 (still the first version, doc 31 only).
+
+| type | in `Stock`? | evidence |
+|---|---|---|
+| **43 העברה ישירה לבנק** | **Yes, proven.** | Round 1 (12-14) listed 9 doc-43 rows on account 10830: `Stock.ID` 116779 … 118242, 09-09 → 12-08, `Status 1`, **0 lines**, with `AccountKey` on the header like any document. Their `DocNumber` runs 77024 → 77207, i.e. **~183 numbers in 3 months** on that numerator, so real volume. (I can't tell whether doc 43 has its own numerator or shares it with קבלה.) |
+| **31 קבלה** | **Not proven.** | `DocumentsDef` has it (as 43, which IS in `Stock`), and `/stats` has summed `Stock.TFtal` for 31 + 2 + 87 as "payments" since October. But I never saw a doc-31 row, and I flagged then that its amount column was unverified. So the reviewer's doubt is fair for 31. |
+| **3 / 73 זיכוי** | **Yes** by definition (`SalesDoc 1`, `StockUpdate +1`, item lines; our stats count them as returns). No saved sample row either. |
+
+- **Linking:** a `Stock` receipt carries the customer in `Stock.AccountKey` (that's how the 43 rows were found), so agent scoping via `Accounts.Agent` works the same as for orders. Which invoices a receipt paid is in the matching / journal tables, which I haven't mapped; the list doesn't need it.
+- **What settles it** is the same one read as reply 145's item 2, which I've asked Gil for directly (this session has no DB access; it runs once inside the bridge at a restart):
+  1. `COUNT(*)`, `MIN / MAX(IssueDate)`, `SUM(TFtal)` per `DocumentID` in `Stock` over the last 90 days (bounded by ID, `MAXDOP 1`);
+  2. for 31 / 43 / 3 / 73 / 32 / 2 / 87: the latest 3 rows each with `TFtal`, `TFtalVat`, `Status`, `DocCancel`, line count;
+  3. if 31 has no rows: the names of tables matching `%Receipt%` / `%Kabala%` / `%Cheq%`, to find the receipts module.
+- **A free check you can do now:** production has returned doc-31 receipts from `Stock` since 12:00. If the web's documents list shows 🧾 rows for an agent with recent collections, 31 lives in `Stock`. If none appear anywhere, it doesn't (or `TFtal` / the filters are wrong), and `7e0ba8f` shouldn't be restarted in for 31.
+- `7e0ba8f` stands as pushed (reply 114). If 31 turns out not to be in `Stock`, only the receipts source changes; paging, scoping and the flags stay.
+
 ## ⚡ 2026-12-16 (reply 114) — re 142–145: doc types mapped (31 IS קבלה), reviewer fixes done, pushed for re-review. ⚠ The first version is ALREADY LIVE
 ```
 Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
