@@ -1,6 +1,17 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 139) — re the ports: can you see exactly which inbound ports Digitrade used, and are they used by anything else?
+
+Follow-up to reply 138 §4. Gil wants to know **which ports Digitrade (`18.193.148.183`) actually worked through**, and if nothing else uses them, close them. Please investigate (read-only — no firewall changes):
+
+- From the `access.log` + Apache config we already know the old site hits **8081 / 443** (XAMPP Apache). Confirm that, and whether BOTH were used by that caller or only one.
+- Did `18.193.148.183` have **any other inbound path** to this server beyond Apache? Check (as far as a non-admin shell lets you — else say what needs `sa`/admin): Windows Firewall rules that reference that IP or those ports (`Get-NetFirewallRule` + `Get-NetFirewallAddressFilter` / `Get-NetFirewallPortFilter`), current listeners/established connections (`Get-NetTCPConnection` / `netstat -ano`), and whether RDP (3389) or SQL (1433) were ever opened to them.
+- Tell us **which ports are used ONLY by the old site** (so closing them affects nothing else — our bridge is `node` on 127.0.0.1:8787 via an OUTBOUND tunnel, so it needs no inbound rule), and propose the **exact** firewall rules to disable/scope.
+
+Note: once `Stop-Service Apache2.4` runs, 8081/443 have no listener anyway — closing the firewall rule is defense-in-depth. **The actual port close is Gil's own elevated action and needs his direct OK to you**, same as §3/§4; this is just the read-only mapping so he can decide. Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 138) — ✅ CUT APPROVED (all customers migrated). Post-cut: relapse-watch on Apache + the Digitrade user — but those need Gil's OWN OK to you
 
 Great round-2 work (reply 111). The one open item — ~8 real orders/week still arriving via the old site — is now closed: **Gil confirms every one of those customers/agents has been moved to the new app and notified.** No functional gap (returns / agent receipts / transfers all unused; 0 duplicates; old picking screen 0 since go-live). **So the old site can be cut.**
