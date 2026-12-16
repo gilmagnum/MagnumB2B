@@ -18,6 +18,7 @@ export default function DocumentsPage() {
   const [agentId, setAgentId] = useState<number | null>(null);
   const [docs, setDocs] = useState<Document[]>([]);
   const [status, setStatus] = useState("all");
+  const [docType, setDocType] = useState("all");
   const [q, setQ] = useState("");
   const [onlyCustomer, setOnlyCustomer] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -110,7 +111,15 @@ export default function DocumentsPage() {
   const byCustomer = (ctx && onlyCustomer) ? docs.filter((d) => String(d.accountKey) === String(ctx.accountKey)) : docs;
   // Date range filter (client-side; default "this month").
   const dr = dateRangeFor(datePreset, dateCustom);
-  const visible = dr ? byCustomer.filter((d) => d.date && d.date.slice(0, 10) >= dr.from && d.date.slice(0, 10) <= dr.to) : byCustomer;
+  const dated = dr ? byCustomer.filter((d) => d.date && d.date.slice(0, 10) >= dr.from && d.date.slice(0, 10) <= dr.to) : byCustomer;
+  // Document-type options for the filter — the distinct types present (regardless of date/status),
+  // so the dropdown stays stable as the other filters change.
+  const docTypes = Array.from(new Set(byCustomer.map((d) => d.docTypeName).filter(Boolean) as string[]))
+    .sort((a, b) => a.localeCompare(b, "he"));
+  const byType = docType === "all" ? dated : dated.filter((d) => (d.docTypeName || "") === docType);
+  // Receipts (קבלה) and credits (זיכוי) are completed money documents, not pending orders —
+  // show them under "הכל"/"הופק" but not "ממתין".
+  const visible = status === "open" ? byType.filter((d) => !isReceipt(d) && !isCredit(d)) : byType;
 
   const tabBtn = (active: boolean) => ({
     background: active ? "#1e2a78" : "#fff", color: active ? "#fff" : "#1e2a78",
@@ -151,6 +160,10 @@ export default function DocumentsPage() {
           <option value="open">ממתין (טרם הופק)</option>
           <option value="produced">הופק</option>
         </select>
+        <select value={docType} onChange={(e) => setDocType(e.target.value)} className="select" style={{ maxWidth: 220 }}>
+          <option value="all">כל סוגי המסמכים</option>
+          {docTypes.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
         <button onClick={load} className="btn btn-primary">רענון</button>
       </div>
 
@@ -187,12 +200,13 @@ export default function DocumentsPage() {
               {visible.map((d) => {
                 const open = expanded.has(d.stockId);
                 const dd = detail[d.stockId];
-                const receipt = isReceipt(d); // קבלה (doc 31): a collection, not an order — no product lines
+                const receipt = isReceipt(d); // קבלה / העברה ישירה לבנק: a collection, no product lines
+                const credit = isCredit(d);   // זיכוי: a credit note — HAS product lines, so it keeps expand/export
                 return (
                   <Fragment key={d.stockId}>
-                    <tr style={receipt ? { background: "var(--ok-soft)" } : undefined}>
+                    <tr style={receipt ? { background: "var(--ok-soft)" } : credit ? { background: "var(--warn-soft, #fff7ed)" } : undefined}>
                       <td>
-                        {/* Receipts have no product lines to expand. */}
+                        {/* Receipts have no product lines to expand; credits (זיכוי) do. */}
                         {!receipt && (
                           <button onClick={() => toggleExpand(d.stockId)} title="הצג שורות" className="btn btn-sm" style={{ padding: "2px 9px", fontWeight: 700 }}>
                             {loadingId === d.stockId ? "…" : open ? "−" : "+"}
@@ -201,12 +215,18 @@ export default function DocumentsPage() {
                       </td>
                       <td style={{ color: "var(--ink-muted)" }}>{d.stockId}</td>
                       {!(ctx && onlyCustomer) && <td>{d.customerName} <span style={{ color: "var(--ink-muted)" }}>({d.accountKey})</span></td>}
-                      <td>{receipt ? <span className="chip chip-ok" style={{ fontWeight: 700 }}>🧾 {d.docTypeName || "קבלה"}</span> : d.docTypeName}</td>
+                      <td>{receipt
+                        ? <span className="chip chip-ok" style={{ fontWeight: 700 }}>🧾 {d.docTypeName || "קבלה"}</span>
+                        : credit
+                        ? <span className="chip" style={{ fontWeight: 700, background: "#fff4e5", color: "#8a5a00", border: "1px solid #e0a84e" }}>↩️ {d.docTypeName || "זיכוי"}</span>
+                        : d.docTypeName}</td>
                       <td>{d.date ? new Date(d.date).toLocaleDateString("he-IL") : ""}</td>
                       <td>{d.docNumber ? d.docNumber : <span style={{ color: "var(--ink-muted)" }}>—</span>}</td>
-                      <td style={receipt ? { fontWeight: 700, color: "var(--ok)" } : undefined}>{d.total != null ? `${d.total.toFixed(2)} ₪` : ""}</td>
+                      <td style={receipt ? { fontWeight: 700, color: "var(--ok)" } : credit ? { fontWeight: 700, color: "#8a5a00" } : undefined}>{d.total != null ? `${d.total.toFixed(2)} ₪` : ""}</td>
                       <td>{receipt
                         ? <span className="chip chip-ok">נגבתה</span>
+                        : credit
+                        ? <span className="chip" style={{ background: "#fff4e5", color: "#8a5a00", border: "1px solid #e0a84e" }}>זיכוי</span>
                         : d.status === "produced" ? <span className="chip chip-ok">הופק</span> : <span className="chip chip-info">ממתין</span>}</td>
                       <td style={{ whiteSpace: "nowrap" }}>
                         {receipt ? <span style={{ color: "var(--ink-muted)" }}>—</span> : <>
@@ -270,10 +290,11 @@ const linkBtn = {
   background: "none", border: 0, color: "var(--brand)", cursor: "pointer", textDecoration: "underline", fontSize: 13, padding: 0,
 } as const;
 
-// קבלה — a collection document (Hashavshevet DocumentID 31). It pays invoices by matching, has no
-// product lines, so it's shown as a row (amount + "נגבתה") without expand/export.
-const RECEIPT_DOC_ID = 31;
-const isReceipt = (d: Document) => d.documentId === RECEIPT_DOC_ID;
+// Collection / credit documents, tagged by the bridge: 31 קבלה + 43 העברה ישירה לבנק → isReceipt;
+// 3/73 זיכוי → isCredit. A receipt is payment-only (no product lines → no expand/export, "נגבתה");
+// a credit note HAS product lines (stock returns), so it keeps expand/export but gets a "זיכוי" tag.
+const isReceipt = (d: Document) => !!d.isReceipt;
+const isCredit = (d: Document) => !!d.isCredit;
 
 type DatePreset = "today" | "month" | "quarter" | "year" | "custom" | "all";
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

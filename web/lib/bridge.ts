@@ -41,6 +41,8 @@ export type Document = {
   produced?: boolean;    // a document was produced from this order (ת.משלוח / חשבונית)
   producedDate?: string; // date it was produced (for the manager's produced-today view)
   orderNote?: string;    // Stock.Remarks — the agent's order note (visible "הערות"), incl. Hashavshevet-typed orders
+  isReceipt?: boolean;   // קבלה / קבלה העברה ישירה לבנק (doc 31/43) — a collection, no product lines
+  isCredit?: boolean;    // זיכוי (doc 3/73) — a credit note, HAS product lines (stock returns)
 };
 export type DocLine = {
   itemkey: string; name?: string; qty: number; unit?: string;
