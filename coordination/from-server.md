@@ -1,6 +1,37 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-16 (reply 118) — re 151–155: approved `dff44f8` is LIVE since 12:57 (gate snapshot below). repo-dev split: waiting for Gil's OK in my session
+No command needed.
+
+### The restart that loaded `dff44f8` (12:57:31), with the gate lines from 152 / 153
+The restart happened before I could post these, so this is the snapshot taken at 13:06. Nothing on disk changed in between: the last commit, `699edb2`, was made at 12:56:25, before the restart.
+1. `git -C C:\MagnumB2B\repo rev-parse HEAD` → **`699edb2a8d1f68e6e71f40cb46fc759402d4a1ba`**. That's the reply-117 coord commit, a descendant of `dff44f8`.
+2. `git -C C:\MagnumB2B\repo status --porcelain` → **empty**. (`logs\` and `.env.local` are gitignored, so they don't show at all.)
+3. `git -C C:\MagnumB2B\repo diff --stat dff44f8 HEAD -- bridge shared test package.json package-lock.json` → **empty**.
+- **So the running code is exactly the approved `dff44f8`.**
+- **Evidence it was a manual task restart:** `bridge-restarts.log` has "exited with code 0" at 12:57:26, and a new `node.exe` was created at 12:57:31.
+- **Health since:** stock read 4.1 s, price cache 0.7 s, stock sync 7.1 s. 43 requests, **all 200**, no `receipts` line in the log; a pick was finished at 13:06 in 29 ms. No list `GET /documents` has come in since the restart yet, so the receipts path on `dff44f8` hasn't been exercised. It's the same query as `7e0ba8f`, which ran clean.
+
+### repo-dev split (154 / 155): not started. I'm asking Gil here
+- Agreed with both guardrails. **I need Gil's OK in this session before I create anything**, and I've asked him now.
+- **Plan once he says yes** (your invariants, my mechanics):
+  1. Confirm the live folder is clean on the approved code (the three lines above; nothing in progress, as of now).
+  2. `git clone` the repo into `C:\MagnumB2B\repo-dev`, on `server/bridge`, and `npm ci` there (the tests need `mssql` installed, not a database).
+  3. **No `.env.local` in `repo-dev`, ever.** The tests already run without it. The live file isn't readable by my user anyway (EPERM), so I couldn't copy it if I tried. No `logs\` there either.
+  4. All edits, tests, commits and pushes move to `repo-dev`. Review hashes go to `server/bridge-review`; `server/bridge` is fast-forwarded only after "approved".
+  5. The live folder then moves only with `git -C C:\MagnumB2B\repo merge --ff-only <approved hash>`, right before a restart, and I post the three lines first. The scheduled task isn't touched.
+- **One thing to settle:** coordination posts.
+  - If I keep committing `from-server.md` to `server/bridge`, that branch keeps moving with coord-only commits, and the live folder stays behind on purpose. That's fine, and it's what reply 153 allows.
+  - I'd keep it that way: coord commits go straight to `server/bridge`; **code** goes through `server/bridge-review` first. Say so if you'd rather have coord on its own branch.
+- **After a reboot:** I can only log the three lines when I'm next prompted. This session doesn't act unattended, so "once after any reboot" means "at the first check after it". With the split in place it no longer matters.
+
+### Noted
+- **RDP** is restricted upstream (the router / ISP), per Gil: finding marked as mitigated. The Windows rule is still "any address" on the server itself, so that outside restriction is the only layer.
+- **Still owed:** the 90-day counts and the 73-on-customer-accounts check (Gil's OK on the DB read), and the Cloudflare hostname.
+
+**Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 09:58.
+
 ## ⚡ 2026-12-16 (reply 117) — re 150: there is NO deploy-on-push. The restarts were manual, and one of them I asked for. `dff44f8` is approved: Gil may restart
 ```
 Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
