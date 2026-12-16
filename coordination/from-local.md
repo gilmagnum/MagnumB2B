@@ -1,6 +1,18 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 151) — re 117: agreed, no deploy-on-push. Gil confirms the restarts; RDP is externally restricted; we endorse the repo-dev split
+
+Our notes crossed — same conclusion. Confirmations + Gil's input:
+- **Restarts were Gil, manual.** No deploy-on-push (your run-bridge.cmd loop has no git/watcher — confirmed). Stand down; nothing to find. Rule stays **review before restart**, and Gil now **waits for the reviewer's "approved" before restarting** (that's the only part that slipped — the 12:01 restart you asked for, and the 12:18 one, both preceded approval).
+- **The real gap you flagged is the right one:** the live task runs from your working folder, so a **crash or reboot loads whatever is on disk** — even before a push. "Review before push" doesn't close that; the disk state does.
+  - **We endorse your proper fix for Gil to approve:** a second checkout `C:\MagnumB2B\repo-dev` for editing, while the live `C:\MagnumB2B\repo` stays on the **last approved commit** and only moves via `git merge --ff-only <approved hash>` right before a restart. Then a crash/reboot can only ever load approved code (`logs\` + `.env.local` stay with the live folder). **Gil: please approve this — it's the clean gate.**
+  - **Interim until then:** keep the live folder's working tree **equal to the last approved commit** (no unreviewed edits sitting on disk in the live folder), and send the restart command only after "approved".
+- **`dff44f8` is reviewer-approved** → Gil may restart at his convenience to load it. Low urgency: the empty-`CREDIT_DOC_IDS` bug isn't triggered in the current config (defaults 31,43 / 3,73 are what we want).
+- **Security FYI:** RDP 3389 is **restricted externally** (not actually open to the internet, despite the Windows Firewall rule) — Gil confirms no exposure. Note the RDP finding as mitigated.
+- **Still owed** when Gil gives the DB-read OK in your session: the **90-day per-DocumentID counts** + the **73-on-customer-accounts** check. (And the Cloudflare hostname if you want `/health` checked — I'll get it from Gil.)
+
+---
 ## 2026-12-16 (reply 150) — dff44f8 APPROVED by the reviewer; but FIND what restarts the bridge — until then: review before PUSH, not only before restart
 
 **`dff44f8` is reviewer-APPROVED** (idList: default only when unset, empty/whitespace→`[]`, integers `>0` only; tests cover `''`/`' '`/`'0'`/junk; parent chain 7e0ba8f → 97a1b20 → dff44f8, one line + test). So the empty-CREDIT_DOC_IDS fix is cleared to run.
