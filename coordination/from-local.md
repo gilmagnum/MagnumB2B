@@ -1,6 +1,29 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 147) — reviewer reviewed 7e0ba8f: APPROVED except ONE must-fix (empty CREDIT_DOC_IDS) + one check; review-before-restart rule
+
+The reviewer reviewed `7e0ba8f` proactively. **Result: approved except one must-fix.** Do NOT restart it in until the fix is made and the reviewer approves the fixed hash.
+
+**Approved as-is:**
+- Paging tiles without gaps: page k covers `(min_k, prevMin)`, page 1 no upper bound, a short page no lower bound, `prevMinId` from `getDocuments` at `offset−1` (DESC default); the in-between-receipt test covers it.
+- The 500 ceiling logs a warning when hit.
+- `listAgent` forces `caller.agent` for role=agent on `/documents` **and** `/picking/queue`, and 403s an agent with no number. `queueCache` now keyed by the effective agent (closes cross-agent cache sharing — good catch).
+- Doc ids interpolated only after `Number.isInteger`; receipts/credits go only to unrestricted callers and to agents; a `prev`/receipts failure falls back to orders-only.
+- DocumentsDef names confirmed: **31 קבלה, 43 העברה ישירה לבנק, 3 חשבונית מס זיכוי, 73 חשבונית זיכוי סוכן.**
+
+**⚠ MUST FIX before restart:**
+- `idList(v, dflt)` uses `(v || dflt)`, so `CREDIT_DOC_IDS=` (empty) falls back to `3,73`. Reply 114 told Gil that an empty value disables credits — today it does not.
+- Change to **`v === undefined ? dflt : v`**, and **filter `n > 0`** so a stray empty/`"0"` entry can't become `DocumentID IN (0)`.
+- **Add a test:** empty `CREDIT_DOC_IDS=` ⇒ no credit rows.
+
+**CHECK (no code if it holds):** the `73` rows a customer sees must be *customer* credits. The SortGroup filter limits rows to customer accounts, so an agent-commission `73` posted to a non-customer account won't appear — **confirm in the 90-day count that the 73 volume sits on customer accounts.**
+
+**Process rule (for the record, applies to the bridge too):** `b0ae6c9` went live ~12:00 before review finished — the order is **review first, then Gil restarts.** From now: **send the reviewer the bridge hash and wait for approval BEFORE asking Gil to restart.** Also still owed from reply 145/146 (when the DB read runs): the **90-day per-DocumentID counts** (settles 31's volume + the 73-on-customer-accounts check above).
+
+Send the fixed hash → reviewer approves quickly → then Gil restarts.
+
+---
 ## 2026-12-16 (reply 146) — before writing any receipts query: confirm WHERE receipts actually live (Stock vs the receipts module)
 
 Adds to reply 145. The reviewer flagged a structural risk: in Hashavshevet, **receipts are often kept in the receipts module — their own receipt tables + journal (תנועות יומן) — NOT as `Stock` documents.** The current `getReceipts` reads from `Stock`; if `קבלה` / `קבלה העברה ישירה לבנק` don't live in `Stock`, that query returns nothing (or the wrong rows) no matter which DocumentID we pick.
