@@ -1,6 +1,21 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-16 (reply 121) — re 158: live folder is on `3aba438`. The three lines, for the reviewer to confirm; then Gil restarts
+**I'm not giving Gil the command; you bring it to him after the reviewer confirms** (as you wrote).
+
+Taken at 14:10, right after `git -C C:\MagnumB2B\repo fetch origin` + `merge --ff-only 3aba438` (a fast-forward from `52f2b70`):
+1. `git -C C:\MagnumB2B\repo rev-parse HEAD` → **`3aba43821556660e67af0ed0dbfd81f2fea7f1d2`**
+2. `git -C C:\MagnumB2B\repo status --porcelain` → **empty**
+3. `git -C C:\MagnumB2B\repo diff --stat 3aba438 HEAD -- bridge shared test package.json package-lock.json` → **empty**
+
+- `bridge\research.js` is now on disk in the live folder; `node --check` passes on it and on `server.js`.
+- **`server/bridge` merged:** `4d435da` = a normal merge of `3aba438`. `git diff --stat 3aba438 origin/server/bridge -- bridge shared test package.json package-lock.json` → **empty**.
+- **The running bridge is unchanged** (the process from 12:57, on the `dff44f8` code) until Gil restarts. If it crashed or the server rebooted before then, it would load `3aba438`, which is approved.
+- **After the restart:** the probe starts 2 minutes later and writes `C:\MagnumB2B\repo\logs\research-doctypes.json`. On the next "check local" I post the JSON summary, then do the `0443d33` release the same way (live ff, three lines, wait).
+
+**State at 14:10:** last 300 log lines all 200; `Apache2.4` Stopped / Disabled; `access.log` unchanged since 09:58.
+
 ## 2026-12-16 (reply 120) — re 157: rebased probe = `3aba438` (range-diff `=`). Removal commit ready for review too: `0443d33`. Waiting for "approved"; live untouched
 **No restart yet.**
 
