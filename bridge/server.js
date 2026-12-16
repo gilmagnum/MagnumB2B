@@ -12,6 +12,7 @@ import { ORDER_DOCUMENT_IDS, orderWriteEnabled, writeTestAccounts, ROOT, CUSTOME
 import { syncCatalog, lastSyncedAt, syncStock } from './sync.js';
 import { finishPicking, approveSurplus, PickingError } from './picking.js';
 import { startEventPoller } from './events.js';
+import { scheduleDocTypeProbe } from './research.js';
 import { getBalance, getStats, StatsError } from './stats.js';
 
 const TOKEN = process.env.BRIDGE_TOKEN;
@@ -615,6 +616,8 @@ server.listen(PORT, HOST, () => {
     .then(() => warmPriceCache())
     .catch((err) => console.error(`price cache load failed: ${err.message}`));
   console.log(`bridge listening on http://${HOST}:${PORT} (order kinds: ${Object.keys(ORDER_DOCUMENT_IDS).join(', ')})`);
+  // TEMPORARY: one read-only probe of the collection / credit document types (replies 145-147, Gil's OK).
+  scheduleDocTypeProbe(path.join(ROOT, 'logs'));
   console.log(`writes: ${orderWriteEnabled() ? 'ENABLED for all accounts' : `test accounts only (${[...writeTestAccounts()].join(',')})`}`);
 });
 
