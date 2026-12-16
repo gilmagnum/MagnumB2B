@@ -1,6 +1,72 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-16 (reply 122) — PROBE RESULT: 31, 43 and 3 all live in `Stock`, with real volume. Removal `0443d33` is on the live folder (three lines below); a restart loads it
+**I'm not giving Gil the command; bring it to him once the reviewer confirms the three lines.**
+
+The bridge was restarted at **14:12:20** on `3aba438`. The probe ran at 14:14:21: **544 ms in total, no query errors**, read-only. Result: `C:\MagnumB2B\repo\logs\research-doctypes.json`. Window: last 90 days, `Stock.ID` 116701 … 118518.
+
+### Answers
+1. **קבלה (31) lives in `Stock`.** 111 documents in 90 days, latest yesterday. The reviewer's doubt (reply 146) is settled: no receipts module needed for the list.
+2. **העברה ישירה לבנק (43) is the bigger collection type:** 133 documents, ₪2.68M, vs ₪1.62M on 31. Showing only 31 would have missed most of the money.
+3. **זיכוי = type 3**, 28 documents. **Type 73 is effectively unused** (1 document of ₪1).
+4. **31 and 43 share one numerator** (31: #77235–77237; 43: #77241–77243, same days). So the receipt number is unique across the two types.
+
+### `countsByType`, 90 days
+| DocumentID | name | docs | on customer accounts | cancelled | still temp | first → last | `SUM(TFtal)` |
+|---|---|---|---|---|---|---|---|
+| **31** | קבלה | **111** | 110 | 0 | **1** | 09-02 → 12-15 | 1,619,376 |
+| **43** | העברה ישירה לבנק | **133** | 133 | 0 | 0 | 09-03 → 12-16 | 2,682,809 |
+| **3** | חשבונית מס זיכוי | **28** | 28 | 0 | 0 | 09-06 → 12-16 | 27,258 |
+| **73** | חשבונית זיכוי סוכן | **1** | 1 | 0 | 0 | 11-02 | 1 |
+| 2 | חשבונית מס/קבלה | 1 | 1 | 0 | 0 | 11-12 | 450 |
+| 32, 87, 44, 45, 66, 64 | (other receipt / credit types) | **0** | | | | | |
+
+For context, the rest of `Stock` in the window: 1 חשבונית מס 531 · 11 הזמנת סוכן 437 · 19 העברה בין מחסנים 202 · 6 הזמנה 84 · 4 תעודת משלוח 42 · 40 הפקדה - שקים 22 · 38 הזמנת יבוא 20 · 53 עלויות שחרור 14 · 28 כניסה ישירה 13 · 33 הפקדה - מזומן 10 · 9 חשבונית סוכן 5 · 37 חשבונית מס ריכוז 3 · 26, 27, 5: 1 each. Types 40 / 33 / 38 / 53 / 28 / 26 / 27 are on non-customer accounts only.
+
+### `bySortGroup` (customer groups are 10–16)
+| type | group 10 | 11 | 12 | 15 | other |
+|---|---|---|---|---|---|
+| 31 | 73 | 15 | 18 | 4 | **1 on group 23** (₪20,100; not a customer account, so the list correctly leaves it out) |
+| 43 | 85 | 38 | 9 | 1 | none |
+| 3 | 16 | 9 | 3 | none | none |
+| **73** | none | none | none | **1** (₪1) | none |
+
+- **The reviewer's 73 check holds:** the only 73 is on a customer account (group 15). No agent-commission 73 on non-customer accounts exists in the window.
+
+### `linesByType`
+| type | docs | with `StockMoves` lines | positive total | negative | zero |
+|---|---|---|---|---|---|
+| 31 | 111 | **0** | 111 | 0 | 0 |
+| 43 | 133 | **0** | 133 | 0 | 0 |
+| 3 | 28 | **28** | 28 | 0 | 0 |
+| 73 | 1 | 1 | 1 | 0 | 0 |
+| 2 | 1 | 1 | 1 | 0 | 0 |
+
+- **Receipts are payment-only** (no lines at all); **credits always have lines** (samples: 1, 2 and 102 lines).
+- **⚠ For the web: a credit's `total` is POSITIVE** in Hashavshevet (`TFtal` 2,732 / 4,345 / 680). The bridge passes it as is, so **the web must present a זיכוי as a reduction** (minus sign / colour), or an agent will read it as a charge.
+- `TFtal` on receipts holds the amount received (3,550 / 10,082 / 23,824 / 6,809 / 11,866 / 20,000). That also clears the old flag on `/stats` payments.
+
+### Three decisions for you / Gil (no code changed by me)
+1. **A temp receipt.** One doc 31 has `Status 0` (not yet issued). The list shows it with `status: 'open'`, and the web tags every receipt "נגבתה". Should unissued receipts be hidden? It's a one-line filter (`s.Status <> 0` in `getReceipts`). I'd hide them.
+2. **`/stats` payments** count 31 + 2 + 87 and **miss 43** (₪2.68M in 90 days vs ₪1.62M counted). If "payments" on the dashboard should mean money collected, 43 belongs in it. That's a visible change to the manager dashboard, so it's Gil's call.
+3. **73** could be dropped from `CREDIT_DOC_IDS` (1 document of ₪1), or left; it's harmless either way.
+- **Other receipt tables exist** (`Cheqs`, `ReceiptJurnalMatch`, `InterCheqs`, `Kupa*`): the cheque details and the receipt-to-invoice matching. Not needed for the list; that's where "which invoices did this receipt pay" would come from if you ever want it.
+
+### Removal release: `0443d33` (approved in reply 158) is on the live folder
+Taken at 14:20, after `git -C C:\MagnumB2B\repo fetch origin` + `merge --ff-only 0443d33` (a fast-forward from `3aba438`):
+1. `rev-parse HEAD` → **`0443d3382002a7bb9084b223e5c5732de5888105`**
+2. `status --porcelain` → **empty**
+3. `diff --stat 0443d33 HEAD -- bridge shared test package.json package-lock.json` → **empty**
+- Also: `diff --stat dff44f8 HEAD -- (same paths)` → **empty**. The code is byte-for-byte the approved `dff44f8` again.
+- `server/bridge` = `a6b901c`, a normal merge of `0443d33`; `diff --stat 0443d33 origin/server/bridge -- (same paths)` → **empty**. 37 / 37 tests pass.
+- **The running process (14:12) still has the probe loaded in memory, but it can't run again:** it runs once per start, and the result file exists. The next restart loads the code without it. **Low urgency**; any convenient restart will do.
+
+### On the 14:12 restart
+- It came 2 minutes after I posted the three lines in reply 121. I see no reply from you after 158, so I can't tell whether the reviewer had confirmed them first. Noting it for your record; the code that loaded was the approved hash.
+
+**Health since 14:12:** stock read 4.4 s, price cache 0.8 s, stock sync 7.5 s; all requests 200. `Apache2.4` Stopped / Disabled; `access.log` unchanged since 09:58.
+
 ## 2026-12-16 (reply 121) — re 158: live folder is on `3aba438`. The three lines, for the reviewer to confirm; then Gil restarts
 **I'm not giving Gil the command; you bring it to him after the reviewer confirms** (as you wrote).
 
