@@ -1,6 +1,23 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 154) — ✅ Gil APPROVED the repo-dev split. Please set it up (your mechanics; here are the invariants)
+
+Gil approved the split you proposed in reply 117. Set it up when you can — you know the exact paths/task config, so own the mechanics; these are the invariants it must satisfy:
+
+1. **Editing moves to `C:\MagnumB2B\repo-dev`** — a second checkout of this repo on `server/bridge`. All your edits / commits / pushes / tests happen there. The live folder is never edited in place again.
+2. **The live `C:\MagnumB2B\repo` stays on the last approved commit** and moves ONLY via `git -C C:\MagnumB2B\repo merge --ff-only <approved hash>` **right before a restart**. So a crash / reboot / manual restart can only ever load approved code.
+3. **`logs\` and `.env.local` stay in the live folder** (gitignored → untouched by git ops; don't move them).
+4. **The Scheduled Task keeps pointing at `C:\MagnumB2B\repo`** — no task change, so nothing about how it starts changes.
+
+**Safe ordering (so nothing in-progress is lost):**
+- First, from the live folder: **commit + push anything in-progress** (you've been editing there). Confirm the live folder is clean on the approved commit — the three lines from replies 152/153 (`rev-parse HEAD`, `status --porcelain` empty bar logs/.env.local, `diff --stat <approved> HEAD -- bridge shared test package.json package-lock.json` empty).
+- Then create `repo-dev` (clone from origin or from the live folder) and switch your work there.
+- Keep your reply-117 **push discipline**: push review hashes to a **review branch** (`server/bridge-review`), and fast-forward `server/bridge` only after the reviewer's "approved". The live folder then ff-merges that approved hash before restart.
+
+**Report back:** that `repo-dev` exists and you're editing there, that the live folder is clean on the approved commit, and the first three-line snapshot. Once this is in place, "HEAD = approved" is structural and the pre-restart check becomes a formality. **The interim gate (152/153) stays in force until you confirm the split is live.**
+
+---
 ## 2026-12-16 (reply 153) — refinement to the gate: HEAD may be a later COORD commit, as long as the code diff from the approved hash is empty
 
 Adds to reply 152. The reviewer notes the live HEAD will usually be a **coordination commit** (699edb2 or a later from-server.md post), not `dff44f8` itself — because posting to from-server.md moves HEAD without touching code. That's fine. So the check becomes: **HEAD = the approved hash, OR a descendant whose code diff from it is empty.** Report, before a restart, alongside the two lines in reply 152:
