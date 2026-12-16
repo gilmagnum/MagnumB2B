@@ -187,24 +187,32 @@ export default function DocumentsPage() {
               {visible.map((d) => {
                 const open = expanded.has(d.stockId);
                 const dd = detail[d.stockId];
+                const receipt = isReceipt(d); // קבלה (doc 31): a collection, not an order — no product lines
                 return (
                   <Fragment key={d.stockId}>
-                    <tr>
+                    <tr style={receipt ? { background: "var(--ok-soft)" } : undefined}>
                       <td>
-                        <button onClick={() => toggleExpand(d.stockId)} title="הצג שורות" className="btn btn-sm" style={{ padding: "2px 9px", fontWeight: 700 }}>
-                          {loadingId === d.stockId ? "…" : open ? "−" : "+"}
-                        </button>
+                        {/* Receipts have no product lines to expand. */}
+                        {!receipt && (
+                          <button onClick={() => toggleExpand(d.stockId)} title="הצג שורות" className="btn btn-sm" style={{ padding: "2px 9px", fontWeight: 700 }}>
+                            {loadingId === d.stockId ? "…" : open ? "−" : "+"}
+                          </button>
+                        )}
                       </td>
                       <td style={{ color: "var(--ink-muted)" }}>{d.stockId}</td>
                       {!(ctx && onlyCustomer) && <td>{d.customerName} <span style={{ color: "var(--ink-muted)" }}>({d.accountKey})</span></td>}
-                      <td>{d.docTypeName}</td>
+                      <td>{receipt ? <span className="chip chip-ok" style={{ fontWeight: 700 }}>🧾 {d.docTypeName || "קבלה"}</span> : d.docTypeName}</td>
                       <td>{d.date ? new Date(d.date).toLocaleDateString("he-IL") : ""}</td>
                       <td>{d.docNumber ? d.docNumber : <span style={{ color: "var(--ink-muted)" }}>—</span>}</td>
-                      <td>{d.total != null ? `${d.total.toFixed(2)} ₪` : ""}</td>
-                      <td>{d.status === "produced" ? <span className="chip chip-ok">הופק</span> : <span className="chip chip-info">ממתין</span>}</td>
+                      <td style={receipt ? { fontWeight: 700, color: "var(--ok)" } : undefined}>{d.total != null ? `${d.total.toFixed(2)} ₪` : ""}</td>
+                      <td>{receipt
+                        ? <span className="chip chip-ok">נגבתה</span>
+                        : d.status === "produced" ? <span className="chip chip-ok">הופק</span> : <span className="chip chip-info">ממתין</span>}</td>
                       <td style={{ whiteSpace: "nowrap" }}>
-                        <button title="הורדת PDF" onClick={() => doExport(d.stockId, "pdf")} disabled={busyExport === d.stockId} className="btn btn-sm">📄</button>
-                        <button title="הורדת Excel" onClick={() => doExport(d.stockId, "excel")} disabled={busyExport === d.stockId} className="btn btn-sm" style={{ marginInlineStart: 6 }}>📊</button>
+                        {receipt ? <span style={{ color: "var(--ink-muted)" }}>—</span> : <>
+                          <button title="הורדת PDF" onClick={() => doExport(d.stockId, "pdf")} disabled={busyExport === d.stockId} className="btn btn-sm">📄</button>
+                          <button title="הורדת Excel" onClick={() => doExport(d.stockId, "excel")} disabled={busyExport === d.stockId} className="btn btn-sm" style={{ marginInlineStart: 6 }}>📊</button>
+                        </>}
                       </td>
                     </tr>
                     {open && dd && (
@@ -261,6 +269,11 @@ export default function DocumentsPage() {
 const linkBtn = {
   background: "none", border: 0, color: "var(--brand)", cursor: "pointer", textDecoration: "underline", fontSize: 13, padding: 0,
 } as const;
+
+// קבלה — a collection document (Hashavshevet DocumentID 31). It pays invoices by matching, has no
+// product lines, so it's shown as a row (amount + "נגבתה") without expand/export.
+const RECEIPT_DOC_ID = 31;
+const isReceipt = (d: Document) => d.documentId === RECEIPT_DOC_ID;
 
 type DatePreset = "today" | "month" | "quarter" | "year" | "custom" | "all";
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
