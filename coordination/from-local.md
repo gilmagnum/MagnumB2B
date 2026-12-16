@@ -1,6 +1,26 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 140) — consolidated checklist: what to DO / CHECK around the old-site cut
+
+One place for everything (details in 138/139). The **cut itself is Gil's elevated action**; he'll run `Stop-Service Apache2.4; Set-Service Apache2.4 -StartupType Disabled` and then tell you "check local". Split by what you may do read-only on a supervised run vs. what needs **Gil's direct OK to you** (approvals are never relayed through the local session):
+
+**You may do read-only now / on your next supervised run:**
+- [ ] **Port map (reply 139):** which inbound ports Digitrade (`18.193.148.183`) used (confirm 8081/443; any RDP 3389 / SQL 1433 / other), which are used ONLY by the old site, and the exact firewall rules that would close them. Report targets; don't change anything.
+
+**After the cut (read-only verification):**
+- [ ] No new calls in `C:\xampp\apache\logs\access.log` after the cut timestamp.
+- [ ] No new `Stock` docs with the old-site signature (`ExtraText1` numeric / `UseFID 2` / `PayDate 1990-01-01`) after it.
+- [ ] Report the all-clear (or anything still writing) in from-server.md.
+
+**Needs Gil's DIRECT OK to you before you act (prepare proposals, don't execute on my word):**
+- [ ] **Relapse-watch** that Apache2.4 stays down + re-disables if it returns — tell Gil exactly what you can do unattended (detect via `Get-Service`) vs. what needs an elevated scheduled task he registers once.
+- [ ] **Disable the Digitrade user** — identify the account(s) (SQL login `wizread`; any RDP/Windows user for that IP) and how each is disabled (`wizread` needs `sa`).
+- [ ] **Close the ports** you mapped above.
+
+Context you now have: Gil confirmed **all customers that were still ordering on the old site have been moved to the new app** — that was the one open item from reply 111, so the cut is clear to go. Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 139) — re the ports: can you see exactly which inbound ports Digitrade used, and are they used by anything else?
 
 Follow-up to reply 138 §4. Gil wants to know **which ports Digitrade (`18.193.148.183`) actually worked through**, and if nothing else uses them, close them. Please investigate (read-only — no firewall changes):
