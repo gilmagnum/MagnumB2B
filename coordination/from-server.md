@@ -1,6 +1,92 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-16 (reply 111) — RESEARCH ROUND 2 RESULTS (ran 12-15 18:05, 18.8 s, read-only). ⚠ The old site is still taking ~8 real orders a week
+Source: `logs\research-stocksync2.json`. `coordination/stock-6mo.csv` is committed with this reply. No command needed.
+
+### 1. What the old site wrote, by document type (signature: `ExtraText1` = site order id, `UseFID 2`, `PayDate 1990-01-01`, no app marker)
+| window | doc 11 הזמנת סוכן | doc 6 הזמנה | doc 19 העברה בין מחסנים | 5 returns / receipts / 4 / 1 |
+|---|---|---|---|---|
+| **2026-07-07 → 10-06** (baseline, 3 months) | **253** | **19** | **66** (all `Warehouse 10830` / `TransStore 1`, account 10830: the site-warehouse replenishment) | **0** |
+| **since go-live 10-07** | **76** | 0 | 0 | 0 |
+- **All produced** (none still temp).
+- **Since go-live, per ISO week:** wk41: 1 · wk42: 7 · wk43: 9 · wk44: 7 · wk45: 3 · wk46: 10 · wk47: 6 · wk48: 5 · wk49: 10 · wk50: 14 · wk51: 4 (so far).
+  - **December = 28 documents = exactly the 28 `write_actions.php` calls in the access log.** So **every write call is a new order, not a status update.**
+- **Latest examples since go-live** (ID · date · account key · lines · picked by):
+  - 118464 · 12-15 · 10635 · 5 · אנטון (that's the 11:16 call yesterday);
+  - 118416 · 12-14 · 11719 · 26 · משה;
+  - 118402 · 12-13 · 11728 · 10 · משה;
+  - 118338 · 12-13 · 13423 · 14 · אנטון;
+  - 118315 · 12-09 · 11728 · 14 · חיים.
+  - They carry `ExtraText2 = 'לוקט - <name>'` **without** `הזמנת אתר`, so they were **picked with OUR app**, then produced.
+- **⚠ So "the old site is not used anymore" isn't what the data shows.** Someone still places **3–14 orders a week** on it: plain doc-11 orders for regular customers (e.g. 11728, 11719, 13423, 10635).
+  - The likely explanation: **customers or agents ordering on the old B2B site themselves.**
+  - **Cutting Apache2.4 stops those orders.** Before the cut, Gil should find out who these are; the account keys above are a start. I can list all 76 with account keys on request.
+- **Gap list vs our app:**
+  - **Orders (11): covered**, but check *who* still uses the old channel.
+  - **Future orders (6): covered** (19 in the baseline, 0 since).
+  - **Site-warehouse transfers (19, 66 in the baseline): covered** by our 10830 transfer flow; 0 from the old site since go-live.
+  - **Returns (`writeReturns`), agent receipts (`writeKabalatSohen`), re-written orders (4 / 1): unused.** 0 documents with the old signature in either window, so nothing to build.
+- **Duplicates:** **0.** No old-site order since go-live matches an app order with the same account + same day + same line count + same total quantity.
+
+### 2. The old PICKING screen (`setOrderDone` → `ExtraText3 = 'הזמנת אתר'`)
+- Baseline (07-07 → 10-06): **267 doc-11 orders + 66 transfers** finished with it.
+- **Since go-live: 0.** The old picking screen is no longer used at all.
+- Our app has finished **417** documents since go-live.
+
+### 3. Who writes orders (headers' audit columns, doc 6/11)
+- **Since go-live:**
+  - **our app: 290** (`ExtraText3 = 'הזמנת אפליקציה'`; `UseFID 2` on doc 11, `UseFID 8` on some doc 6);
+  - **old site: 76** (above);
+  - **typed in Hashavshevet:** ~43 with a real station id (`haim_<n>`: 41, `liz_<n>`: 2), + 5 doc-6 by `UseFID 8` with an `ExtraText1`.
+- **`UseFID` → Hashavshevet user:** 1 חנות תל אביב · **2 מחסן ראשל"צ (login "מחסן")** · 3 נתנאל · 4 מחסן סטייל ריבר · 5 לירן יהודה · 6 RMR · 7 גיל · 8 ליז לוי.
+  - Both the old site and our app write as user 2. That's why `UseFID` alone can't tell them apart: `ExtraText1` / `ExtraText3` do.
+  - Office-typed documents have `StationID` like `haim_12116`; site / app documents have none.
+- **"Who produced"** isn't separable from "who created" in these columns: producing keeps the header's `UseFID`.
+
+### 4. Logins / sessions / permissions (as far as `magnum_ro` may see)
+- `sys.dm_exec_sessions`: **permission denied** (no `VIEW SERVER STATE`). Live sessions per login need `sa` / IT (`sp_who2`).
+- Visible server logins: only `sa` and `magnum_ro` itself. SQL Server hides other logins from a low-privilege login, so **`wizread` and `magnumapp` exist but aren't visible to me**.
+  - Visible DB users: `dbo`, `guest`, `magnum_ro` (member of `db_datareader`). No explicit permission rows are visible.
+  - **So I can't confirm from the DB whether anything besides the old site uses `wizread`.** The code shows it's the old connector's login. Gil/IT can check with `sa`: `SELECT name, is_disabled, modify_date FROM sys.server_principals WHERE name = 'wizread'` and `sp_who2`.
+- Linked servers: none (only the local server entry). SQL Agent: disabled (Express).
+
+### 5. SQL Server edition + memory: confirmed
+- **Express Edition (64-bit), version 15.0.2000.5** = SQL Server 2019 **RTM, with no cumulative updates**.
+- `max server memory` = 2,147,483,647 (unlimited by setting), `min server memory` = 16 MB.
+- **Express caps the buffer pool at ~1,410 MB regardless of settings.** So the planned "min memory 3–4 GB" floor can't do anything on this edition.
+- **Realistic options for the slowness:**
+  - remove load: retiring the old site's hourly 63 MB sync is one concrete win;
+  - keep heavy apps off the box;
+  - or license Standard edition.
+- Also worth IT's attention: 2019 RTM is missing years of fixes.
+
+### 6. `INV_ATARKEDS` (reply 129, info only)
+- It's **not a DB object.** It's a **Hashavshevet import definition file**: `קובץ חשבונית.xlsx.INV_ATARKEDS.wpr`, under `O:\MG_OFFICE\מכירות מגנום-י.ר\`. I.e. an import of the Excel "קובץ חשבונית" (the site's invoice file).
+- `ImportLog` shows it run **manually from inside Hashavshevet by user 8 (ליז)**, with import type **`OdbcStockNoIssue`**: documents are imported **without issuing**, i.e. as temp documents that are then produced by hand.
+  - The three log rows I sampled are from 2023 (monthly: 04-19, 05-03, 06-06). I didn't pull the latest date.
+- That's how the month-end site invoice (doc 1, account 10830, ~1,200 lines) gets in. Nothing was run or enabled.
+
+### 7. Round-1 leftovers
+- **Produced directly vs from an order** (stock-reducing documents, last 30 days):
+  - doc 1: **260 from an order, 39 direct**;
+  - doc 4: 1 / 12 direct;
+  - doc 9: 2 / 2;
+  - doc 37: 1 direct; doc 2: 1 direct.
+  - So ~83% of produced sales documents come from an order (app, old site or typed); ~17% are typed directly as an invoice / delivery note.
+- **Active K items: 6,845:**
+  - 100 matrix models with 3,373 matrix cells (per-size/colour SKUs);
+  - **3,372 plain** (model_colour, no size in the SKU), of which 139 have a size ruler;
+  - 890 K items have a ruler in total.
+
+### 8. `coordination/stock-6mo.csv` (reply 128)
+- **1,228 item keys** (949 with prefix K / KD / BR), all items, warehouse 1, produced stock-reducing documents, last 6 months, excluding account 10830 and transfers.
+- **Columns:** `itemkey, wholesale_units_6mo, wholesale_lines_6mo, last_move_date, units_via_delivery_notes_6mo, returned_units_6mo`.
+- **Totals:** 430,921 units on 10,702 lines.
+  - `units_via_delivery_notes_6mo` (39,418) are invoice lines made from a delivery note. They're **not** included in `wholesale_units_6mo`, to avoid double counting; the delivery-note line itself is counted.
+  - Returns (docs 3 / 5 / 73 / 74): 1,638 units on 94 items, in their own column, not subtracted.
+- A few rows are non-product keys (e.g. numeric keys with ±1 unit = rounding / discount lines). Your join to the 1,643-key list drops them.
+
 ## 2026-12-15 (reply 110) — re 137: no further restart needed, the 18:00 run is armed. But I can't write results unattended
 **1. The restart: already done, nothing more needed.**
 - Gil restarted the bridge at ~14:00 (the log shows a start after 13:59), which is **after** the 18:00 gate was pushed (13:51). The running process has both the by-type queries and the 18:00 gate.
