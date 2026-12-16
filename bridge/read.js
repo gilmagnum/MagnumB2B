@@ -841,3 +841,71 @@ export async function getSortGroupSummary(groups) {
     };
   });
 }
+
+// Receipts (קבלה, doc 31) for the documents screen only (reply 141) - never part of getDocuments,
+// which the picking queue shares. Same customer/agent/date/search rules as orders; cancelled
+// receipts are left out. minId / maxId bound them to the ID range of the orders page they are
+// interleaved with. Rows have the Document shape (no producedDocs, no lines).
+export const RECEIPT_DOC_ID = 31;
+export async function getReceipts({ agent, account, q, from, to, minId, maxId, limit = 50 } = {}) {
+  const params = { limit: Math.min(Math.max(Number(limit) || 50, 1), 200) };
+  let where = `s.DocumentID = ${RECEIPT_DOC_ID} AND ISNULL(s.DocCancel, 0) = 0
+    AND a.SortGroup IN (${CUSTOMER_SORT_GROUPS.map(Number).join(',')})`;
+  if (agent) {
+    where += ' AND a.Agent = @agent';
+    params.agent = Number(agent);
+  }
+  if (account) {
+    where += ' AND s.AccountKey = @account';
+    params.account = key(account);
+    q = undefined;
+  }
+  if (from) {
+    where += ' AND s.IssueDate >= @from';
+    params.from = { type: sql.Date, value: from };
+  }
+  if (to) {
+    where += ' AND s.IssueDate < DATEADD(day, 1, @to)';
+    params.to = { type: sql.Date, value: to };
+  }
+  if (Number.isInteger(minId)) {
+    where += ' AND s.ID > @minId';
+    params.minId = minId;
+  }
+  if (Number.isInteger(maxId)) {
+    where += ' AND s.ID < @maxId';
+    params.maxId = maxId;
+  }
+  if (q) {
+    params.q = { type: sql.NVarChar(100), value: `%${likeEscape(q)}%` };
+    where += " AND (s.AccountName LIKE @q ESCAPE '!' OR a.FullName LIKE @q ESCAPE '!' OR s.AccountKey LIKE @q ESCAPE '!'";
+    if (/^\d{1,9}$/.test(String(q).trim())) {
+      params.qn = Number(q);
+      where += ' OR s.ID = @qn OR s.DocNumber = @qn';
+    }
+    where += ')';
+  }
+  const rows = await query(
+    `SELECT TOP (@limit) s.ID, s.DocNumber, s.DocumentID, d.DocName, s.AccountKey, s.AccountName, a.FullName, a.Agent,
+            s.IssueDate, s.TFtal, s.Status
+     FROM Stock s
+     JOIN Accounts a ON a.AccountKey = s.AccountKey
+     LEFT JOIN DocumentsDef d ON d.DocumentID = s.DocumentID
+     WHERE ${where} ORDER BY s.ID DESC`,
+    params,
+  );
+  return rows.map((o) => ({ ...toDocumentRow(o, []), isReceipt: true }));
+}
+
+// Pure (exported for tests): interleave receipts into one page of orders, newest first. The page's
+// own ID range decides which receipts belong to it, so paging stays consistent:
+//   first page (offset 0) -> no upper bound; a short page (fewer orders than the limit) -> no lower bound.
+export function receiptRange(orders, { limit, offset }) {
+  const ids = orders.map((o) => o.stockId);
+  return {
+    maxId: offset > 0 && ids.length ? Math.max(...ids) + 1 : undefined,
+    minId: ids.length >= limit ? Math.min(...ids) : undefined,
+    none: offset > 0 && !ids.length, // past the last orders page: its receipts were already shown
+  };
+}
+export const mergeByIdDesc = (orders, receipts) => [...orders, ...receipts].sort((x, y) => y.stockId - x.stockId);

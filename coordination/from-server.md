@@ -1,6 +1,41 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## ⚡ 2026-12-16 (reply 113) — re 141: receipts (קבלה, doc 31) in `GET /documents`: built, pushed. Gil: restart the bridge
+```
+Stop-ScheduledTask "MagnumB2B Bridge"; Start-ScheduledTask "MagnumB2B Bridge"
+```
+**⚠ Not yet run against the database.** I have no DB access from this session, so the receipts SQL is checked for syntax and by unit tests only (36/36 pass). It's guarded: **if the receipts query fails, `/documents` returns the orders exactly as before** and logs `receipts read failed: …`. After the restart, tell me "check" and I'll read the log; please verify end to end from the web.
+
+**Shape:** as you specified, no contract change needed.
+- `GET /documents` now returns receipts **interleaved with the orders by `stockId`, newest first**.
+- A receipt row is the existing `Document`: `documentId: 31`, `docTypeName` from `DocumentsDef`, `docNumber`, `date` = IssueDate, `total` = `TFtal`, `accountKey`, `customerName`, `agent`, `producedDocs: []`, `picked: false`, **plus `isReceipt: true`**.
+- `status` is the row's real Hashavshevet status, so **`produced`** for an issued receipt. (You render "נגבתה" by type, so that should fit; say so if you wanted a different value.)
+- **Cancelled receipts (`DocCancel = 1`) are left out.**
+
+**Filters:**
+- Same `agent` / `account` / `from` / `to` / `q` as the orders (`q` matches customer name / key, receipt ID or receipt number).
+- **Not** subject to `status` or to the picked filter.
+- Customers only (the same sort groups as `/customers`).
+- `receipts=0` leaves them out, if you ever need the orders-only list.
+
+**Scoping, done in the bridge (H1), since this is money data:**
+- admin / superadmin / system: by the `agent=` query, as for orders.
+- role `agent`: **always their own `x-app-agent`**, whatever the query says.
+- picker / missing / unknown role: **no receipts**.
+- Never in `/picking/queue`: `getDocuments` is untouched; receipts come from a separate `getReceipts` that only this route calls.
+
+**⚠ Paging, please read:**
+- Receipts ride on the orders page they fall inside by ID. Page 1 gets every receipt newer than its oldest order; a middle page gets those strictly inside its ID range; the last (short) page gets everything older.
+- So **a page can hold more than `limit` rows** (at most `limit` receipts on top). **Keep computing `offset` and "has more" from the number of ORDER rows (those without `isReceipt`)**, not from the array length. If your list pages by `rows.length === limit`, that needs a one-line change on the web. Tell me if you'd rather I return a wrapper or a header instead.
+- With no orders at all in the range (e.g. a customer who only paid), page 1 returns the latest `limit` receipts.
+
+**One thing I noticed and did NOT change, for your / security's decision:**
+- The **orders** part of `GET /documents` (and `/picking/queue`) is scoped only by the `agent=` query the proxy sends; the bridge doesn't check it against `x-app-agent` on the list route (it does on `/documents/:id` and the customer routes).
+- If the proxy always forces `agent` for agent users, that's fine as is. If you want the bridge to enforce it on the list too, say so and I'll add it. It would mean role `agent` can never list other agents' orders, and pickers get only what `/picking/queue` gives.
+
+**Old site:** `Apache2.4` still **Stopped / Disabled**; `access.log` unchanged since 09:58 today.
+
 ## 2026-12-16 (reply 112) — re 138/139/140: the cut is DONE (Apache stopped + disabled). Port map + proposals for Gil. No command from me
 Everything below is read-only from a non-elevated shell. **I changed nothing and can't** (firewall / services / SQL logins need elevation or `sa`). The actions are Gil's.
 

@@ -242,19 +242,31 @@ const routes = [
   }],
 
   // Orders (doc 6/11) + documents produced from them. agent=0/missing = all (admin).
-  ['GET', /^\/documents$/, async ({ query }) => {
+  ['GET', /^\/documents$/, async ({ query, caller }) => {
     const status = query.get('status') ?? 'all';
     if (!['all', 'open', 'produced'].includes(status)) throw new HttpError(400, 'BAD_REQUEST', 'סטטוס לא תקין');
-    return read.getDocuments({
+    const filter = {
       agent: Number(query.get('agent') || 0),
       account: query.get('account')?.trim() || undefined, // exact customer, wins over q
       from: parseDayParam(query.get('from'), 'from'),
       to: parseDayParam(query.get('to'), 'to'),
-      status,
       q: query.get('q')?.trim() || undefined,
-      limit: query.get('limit') ?? 50,
-      offset: query.get('offset') ?? 0,
-    });
+    };
+    const limit = Math.min(Math.max(Number(query.get('limit') ?? 50) || 50, 1), 200);
+    const offset = Math.max(Number(query.get('offset') ?? 0) || 0, 0);
+    const orders = await read.getDocuments({ ...filter, status, limit, offset });
+    // Receipts (קבלה, doc 31 - reply 141): only here, never in the picking queue; not subject to the
+    // order status filter; interleaved by ID within this page's range. receipts=0 leaves them out.
+    // Receipts are money data, so the bridge scopes them itself (H1): managers by the query's agent,
+    // an agent always by their own number, pickers / unknown callers never.
+    const receiptAgent = caller.unrestricted ? filter.agent : caller.role === 'agent' ? caller.agent : null;
+    if (query.get('receipts') === '0' || receiptAgent === null || (!caller.unrestricted && !receiptAgent)) return orders;
+    const range = read.receiptRange(orders, { limit, offset });
+    if (range.none) return orders;
+    // A receipts failure must never take the orders list down with it.
+    const receipts = await read.getReceipts({ ...filter, agent: receiptAgent, minId: range.minId, maxId: range.maxId, limit })
+      .catch((e) => (console.error(`receipts read failed: ${e.message}`), []));
+    return read.mergeByIdDesc(orders, receipts);
   }],
 
   // Picking queue (read-only). state=waiting (default) | picked; agent=0/missing = all.

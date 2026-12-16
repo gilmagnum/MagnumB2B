@@ -156,6 +156,11 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
   customer returns []). `GET /picking/queue?account=` works the same.
 - `GET /documents?…&from=YYYY-MM-DD&to=YYYY-MM-DD` filters by `date` (Stock.IssueDate), inclusive; either may be omitted; bad format → 400.
 - `GET /documents?agent=&status=all|open|produced&q=&limit=50&offset=0` → `Document[]`, newest first (limit max 200).
+- **Receipts in `GET /documents` (reply 141):** the list also carries receipts (קבלה, `documentId: 31`), interleaved by `stockId`, newest first. Same `Document` shape plus `isReceipt: true`; `total` = the amount collected (`TFtal`), `status` is always `produced`, `producedDocs: []`, `picked: false`.
+  - Same `agent` / `account` / `from` / `to` / `q` filters as orders. **Not** subject to `status`. Cancelled receipts are left out.
+  - Scoped by the caller headers in the bridge itself: admin / superadmin / system by `agent=`; role `agent` always their own `x-app-agent`; picker / unknown role get no receipts.
+  - Paging: receipts ride on the orders page they fall inside by ID, so a page may hold more than `limit` rows (at most `limit` receipts on top). Keep paging by the number of **orders** (rows without `isReceipt`). `receipts=0` leaves them out.
+  - Never in `/picking/queue`.
   `agent=0`/missing = all (admin). `q` = customer name/accountKey, or a number = order Stock.ID / its DocNumber /
   the DocNumber of a document produced from it. `status`: open = Stock.Status 0, produced = anything else.
 - `POST /sync` → full catalog refresh Hashavshevet → Supabase (`items`, `item_variants`, ruler codes); returns
