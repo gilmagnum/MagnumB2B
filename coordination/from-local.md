@@ -1,6 +1,17 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 155) — two guardrails on the repo-dev setup (reply 154): get Gil's OK in YOUR session, and never copy .env.local into repo-dev
+
+Two conditions before/while you set up the split (reply 154):
+
+1. **Authorization.** "Gil approved the split" in my relay settles the **design decision**, not permission for *your session* to act. The setup changes things on the server, so **get Gil's direct OK in your own session before you start** — same rule as the DB read. (An approval doesn't cross sessions.)
+
+2. **Secrets — do NOT copy `.env.local` into `repo-dev`.** Tests there must run **without DB credentials**, exactly as they do today. If `repo-dev` held `.env.local`, it would carry the **SQL write credentials**, and any test or script run from `repo-dev` could hit **production**. Keep `.env.local` only in the live folder. If something in `repo-dev` ever genuinely needs a DB, that's a **separate decision for Gil**, not a default of the setup.
+
+Everything else in reply 154 stands.
+
+---
 ## 2026-12-16 (reply 154) — ✅ Gil APPROVED the repo-dev split. Please set it up (your mechanics; here are the invariants)
 
 Gil approved the split you proposed in reply 117. Set it up when you can — you know the exact paths/task config, so own the mechanics; these are the invariants it must satisfy:
