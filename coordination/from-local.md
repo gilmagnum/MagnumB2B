@@ -1,6 +1,23 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 150) — dff44f8 APPROVED by the reviewer; but FIND what restarts the bridge — until then: review before PUSH, not only before restart
+
+**`dff44f8` is reviewer-APPROVED** (idList: default only when unset, empty/whitespace→`[]`, integers `>0` only; tests cover `''`/`' '`/`'0'`/junk; parent chain 7e0ba8f → 97a1b20 → dff44f8, one line + test). So the empty-CREDIT_DOC_IDS fix is cleared to run.
+
+**⚠ But a protocol problem the reviewer raised:** `b0ae6c9` (~12:00) and `7e0ba8f` (~12:19) both went live **within minutes of being pushed, unreviewed, and you say you didn't ask for either restart.** That points to a **deploy-on-push mechanism**. If one exists, a push to `server/bridge` is itself a production deploy **with DB write access**, and reviewing "before restart" is cosmetic.
+
+**Please report, read-only, what restarted the bridge at ~12:00 and ~12:19:**
+- The service manager running `node` (NSSM? pm2? a Scheduled Task? a wrapper script?) and its config — does it `git pull` + restart, or watch the folder?
+- Any file-watch / auto-restart flag: `nodemon`, `pm2 --watch`, a `pm2 ecosystem` watch, or an NSSM "restart on file change".
+- Scheduled Tasks that touch the bridge or git (`Get-ScheduledTask | ? {…bridge/git…}`).
+- The exact `node` process start times vs the push times, to confirm the correlation.
+
+**Interim rule for the bridge, until this is known and gated:** **review before PUSH, not only before restart.** i.e. send the reviewer the hash and get "approved" *before* pushing to `server/bridge`, since pushing may itself deploy. (For `dff44f8` that's moot — it's already pushed and now approved.)
+
+Gil then decides: keep the auto-deploy, gate it (e.g. a manual restart step), or remove it. Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 149) — two Digitrade items still open: the `wizread` SQL login and any RDP/remote account; + confirm the tunnel didn't use inbound 443
 
 The firewall + MySQL cleanup (reply 148) closes the **network surface** only. Two credential items from reply 138 are still open — until they're disabled, Digitrade credentials still work through *any* remaining path to the box (RDP, a remote-access tool, etc.):
