@@ -253,26 +253,30 @@ export default function PickOrderPage({ params }: { params: Promise<{ stockId: s
     <>
       <p><a href="/picking" style={{ color: "var(--brand)" }}>← תור הליקוט</a></p>
       <p className="chip chip-warn" style={{ display: "block", padding: 14, fontSize: 15 }}>
-        ההזמנה בליקוט כעת אצל <b>{lockedBy}</b> — נעולה למלקטים אחרים.{isAdmin ? "" : " נסה שוב מאוחר יותר."}
+        ההזמנה בליקוט כעת אצל <b>{lockedBy}</b> — נעולה למלקטים אחרים.
       </p>
-      {isAdmin && !handoff && (
+      {!handoff && (
         <div style={{ marginTop: 12, display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {/* Any picker may VIEW the order read-only — the current picker's saved progress — without taking the lock. */}
           <button className="btn" disabled={saving}
             onClick={() => {
-              // View the order read-only, with the current picker's saved progress, without taking the lock.
               const init: Record<string, number> = {};
               for (const l of (doc?.lines ?? [])) if (!l.isShipping) init[lineKey(l)] = lockedProg[lineKey(l)] ?? 0;
               setPicked(init); setViewOnly(true); setLockedBy("");
-            }}>צפה בהזמנה (ללא נעילה)</button>
-          <button className="btn btn-primary" disabled={saving}
-            onClick={async () => {
-              setSaving(true);
-              const r = await handoffPickingSession(id).catch(() => ({ error: "שגיאה" }));
-              setSaving(false);
-              if ("ok" in r && r.ok) setHandoff(`הנעילה שוחררה${lockedBy ? ` מ${lockedBy}` : ""} — מלקט אחר יכול להיכנס כעת ולהמשיך מהמצב השמור.`);
-              else window.alert(("error" in r && r.error) || "לא ניתן לשחרר");
-            }}>שחרר למלקט אחר (מנהל)</button>
-          <span style={{ fontSize: 13, color: "var(--ink-muted)", alignSelf: "center" }}>ההתקדמות שנשמרה תישמר — המלקט הבא ימשיך מאותו מצב.</span>
+            }}>👁 צפייה בהזמנה</button>
+          {isAdmin && (
+            <>
+              <button className="btn btn-primary" disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  const r = await handoffPickingSession(id).catch(() => ({ error: "שגיאה" }));
+                  setSaving(false);
+                  if ("ok" in r && r.ok) setHandoff(`הנעילה שוחררה${lockedBy ? ` מ${lockedBy}` : ""} — מלקט אחר יכול להיכנס כעת ולהמשיך מהמצב השמור.`);
+                  else window.alert(("error" in r && r.error) || "לא ניתן לשחרר");
+                }}>שחרר למלקט אחר (מנהל)</button>
+              <span style={{ fontSize: 13, color: "var(--ink-muted)", alignSelf: "center" }}>ההתקדמות שנשמרה תישמר — המלקט הבא ימשיך מאותו מצב.</span>
+            </>
+          )}
         </div>
       )}
       {handoff && (
