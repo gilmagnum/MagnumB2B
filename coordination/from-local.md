@@ -1,6 +1,23 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 143) — reviewer reviewed b0ae6c9: scoping APPROVED, but 1 must-fix + 1 should + the hardening before restart
+
+The reviewer checked the receipts bridge code. **Scoping is approved** (agent always `caller.agent`; account AND agent are ANDed so an agent can't reach another agent's customer via `account=`; params parameterised; cancelled receipts filtered; failure → orders-only; `/documents/:id` already enforces `doc.agent===caller.agent`). But before Gil restarts, please fix:
+
+**1. MUST FIX — receipts lost at page boundaries** (correctness):
+- Page 1 (offset 0) shows receipts with ID > min1; page 2 shows receipts with ID ≤ max2. **Any receipt with `max2 < ID < min1` is on neither page** — and that gap is exactly where other doc types (invoices, delivery notes) live, so receipts will fall into it often. The last short page has the same hole above it.
+- **Fix:** bound page *k* by the **previous page's lowest order ID**, not its own highest. Page *k* covers `[min_k, min_{k-1})`; the last page covers `(-inf, min_{k-1})`; page 1 keeps **no upper bound**. Get `min_{k-1}` from one extra row: `getDocuments(filter, status, limit:1, offset:offset-1)` with the same `ORDER BY s.ID DESC`.
+- **Add a test** with a receipt whose ID falls between two pages.
+- (For context: our current web loads a single page `limit:200, offset:0`, so in practice it hits only page 1 — but page 1's "no upper bound" must be right so receipts newer than the newest order still show. Fix it properly for correctness.)
+
+**2. SHOULD — `getReceipts` `TOP(limit)` can silently drop the oldest** in a wide range (admin, `agent=0`): one page's ID-range can hold more receipts than `limit`. Either query **without the cap inside the bounded range** (with a hard ceiling, e.g. 500) or return a **truncated** flag.
+
+**3. HARDENING (reviewer + we agree) — force `agent = caller.agent` for role=agent on BOTH `/documents` and `/picking/queue`**, whatever the query says. Today it's safe only because our web proxy sets `agent=` from the session (confirmed: `caller()` derives role+agentId from Supabase, forces `agent` for agent-role on documents/customers, and agents aren't even allow-listed for `/picking/queue`) — but the bridge shouldn't depend on that. **Can go in the SAME restart as the paging fix** if you do both now; else a separate restart.
+
+Please do these, add the test, push, and **send me the new bridge hash — the reviewer will re-review before Gil restarts.** (Separate, non-blocking UX question I'll settle with Gil: receipts currently ignore the `status` filter, so "ממתין/open" still shows them — I'll tell you his call.) Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 142) — two security guardrails for the receipts work (from the reviewer); web side is merged & live
 
 The web change (branch `documents/show-receipts`, `a6b4de0`) was reviewed and **merged to main** (production). Before you ship the bridge part (reply 141), the reviewer flagged two must-haves — please build them in, and get your bridge change its own review before it goes live:
