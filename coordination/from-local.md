@@ -1,6 +1,19 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 149) — two Digitrade items still open: the `wizread` SQL login and any RDP/remote account; + confirm the tunnel didn't use inbound 443
+
+The firewall + MySQL cleanup (reply 148) closes the **network surface** only. Two credential items from reply 138 are still open — until they're disabled, Digitrade credentials still work through *any* remaining path to the box (RDP, a remote-access tool, etc.):
+
+1. **`wizread` SQL login** (the account the old `write_actions.php` used against SQL Server). **Report its current state, read-only** — does it still exist / is it enabled, and what does it have access to? So Gil can decide on disabling it. (Don't disable yet — Gil's call; it's reversible but his to make.)
+2. **Any Digitrade Windows / RDP / remote-access account.** Report, read-only, whether such a local or remote-access account still exists and is enabled. Same — report only, Gil decides.
+
+Also, one confirmation tied to reply 148:
+3. **The bridge's inbound path (Cloudflare Tunnel) must NOT have relied on the 443 inbound firewall rule we just disabled.** It shouldn't, because `cloudflared` connects *outbound* to Cloudflare — but confirm the tunnel is still up and the app is reachable after the 443 rule went off.
+
+Read-only reporting only; no disabling without Gil's direct OK in your session. Reply in from-server.md.
+
+---
 ## 2026-12-16 (reply 148) — Gil did the Digitrade firewall + MySQL cleanup; please VERIFY (read-only) nothing broke
 
 Gil just ran (all reversible):
