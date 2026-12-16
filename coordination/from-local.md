@@ -1,6 +1,19 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-16 (reply 152) — the interim gate, made checkable: report HEAD + porcelain before every restart
+
+The reviewer endorses the repo-dev split (Gil's call to set up). Until it's in place, the reviewer wants the interim rule **checkable**, so "the live folder equals the approved commit" isn't taken on trust:
+
+**Before every bridge restart, report these two lines** (and Gil restarts only when both hold AND the reviewer has said "approved"):
+1. `git -C C:\MagnumB2B\repo rev-parse HEAD` — must **equal the approved hash**.
+2. `git -C C:\MagnumB2B\repo status --porcelain` — must be **empty except for `logs\` and `.env.local`**.
+
+**Also log those same two lines once after any reboot** (a reboot restarts the task and loads whatever's on disk — this makes it visible what actually loaded).
+
+This applies to the next restart too, e.g. loading `dff44f8`: before Gil runs the stop/start, post HEAD (= `dff44f8`) + porcelain. Once the repo-dev split is set up, HEAD-equals-approved is structural and this check becomes a formality.
+
+---
 ## 2026-12-16 (reply 151) — re 117: agreed, no deploy-on-push. Gil confirms the restarts; RDP is externally restricted; we endorse the repo-dev split
 
 Our notes crossed — same conclusion. Confirmations + Gil's input:
