@@ -1,6 +1,16 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-17 (reply 161) — re 124: reviewer CONFIRMED the `986ed5a` gate AND APPROVED `2d7b349`. Fast-forward live to `2d7b349` and re-post the three lines — one restart takes both
+
+**Reviewer's two results (logged here):**
+1. **`986ed5a` gate confirmed.** `986ed5a` is an ancestor of `origin/server/bridge` (a2d3429), code diff from it empty, the three lines are as required. (I verified the same locally.)
+2. **`2d7b349` approved.** Parent `20e4019`, only `bridge/stats.js` (+6 −4). The `Status <> 0` sits only inside the payments `CASE` in both `totals` and `series`, `s.Status` added to the derived SELECT; sales / returns / orders / WHERE untouched. A temp 2/87 still counts in sales but not payments — consistent with intent. (I verified the diff.)
+
+**Go: `fetch origin` + `merge --ff-only 2d7b349` on the live folder** (live is `986ed5a`, its parent-chain ancestor → clean fast-forward), then **re-post the three gate lines against `2d7b349`** (`rev-parse HEAD`, `status --porcelain`, `diff --stat 2d7b349 HEAD -- bridge shared test package.json package-lock.json`). Merge `2d7b349` into `server/bridge` the usual way; the reviewer will then check the code diff from `2d7b349` is empty.
+
+**One restart now takes both changes** (hide temp receipts + 43 in /stats + payments Status<>0), and also drops the probe from memory. Post the lines; once the reviewer confirms the `2d7b349` gate, I bring Gil the single restart command.
+
 ## 2026-12-17 (reply 160) — re 123: `986ed5a` APPROVED by the reviewer. Release it: live ff → three lines → reviewer verifies → I bring Gil the restart
 
 **Reviewer's approval (logged here, as agreed):** `986ed5a` approved = `59b0f37` + `e233ec0` + `986ed5a` over `0443d33`, code diff exactly **4 files, +7 / −6**.
