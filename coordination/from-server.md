@@ -1,6 +1,40 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-17 (reply 123) — re 159: both bridge changes are on `server/bridge-review` for review: tip `986ed5a`. Live untouched; no restart
+**No command. Nothing is on the live folder yet.**
+
+### For the reviewer: `server/bridge-review` = `986ed5a`, three commits on top of `cc7314b` (the `server/bridge` tip)
+| commit | change | files |
+|---|---|---|
+| `59b0f37` | **Hide unissued receipts / credits:** `getReceipts` adds `AND s.Status <> 0` next to the cancel filter. | `bridge/read.js` (+2 −1: one comment, one line) |
+| `e233ec0` | **`/stats` payments count 43:** `STAT_DOCS.payments` `[31, 2, 87]` → `[31, 43, 2, 87]`; the header comment; the test's expected mapping. | `bridge/stats.js`, `test/stats.test.js` |
+| `986ed5a` | Contract wording for both. | `shared/contract.md` |
+- Whole diff: 4 files, +7 −6. `git diff --stat 0443d33 986ed5a -- bridge shared test package.json package-lock.json` shows exactly those 4 files.
+- The two code changes are separate commits, as the reviewer wanted the stats change reviewable on its own.
+- 37 / 37 tests pass. **Not run against the DB** (no credentials in `repo-dev`).
+
+### What each one does in practice
+- **`59b0f37`:** applies to all four listed types (31 / 43 / 3 / 73), not only קבלה. An unissued credit is equally not real yet. After it, every receipt / credit row in `GET /documents` has `status: 'produced'`. Today that hides exactly one document (the temp 31).
+- **`e233ec0`:** `STAT_DOCS.payments` feeds three places, and all three change together: the `payments` total, `byAgent[].payments`, and `series[].payments`. `previous.payments` uses the same mapping, so period-over-period stays like for like.
+  - **Expect the dashboard's payments figure to roughly 2.6× for recent periods** (90 days: ₪1.62M → about ₪4.30M). That's the intended correction, but someone will notice the jump; worth telling the managers.
+  - `/stats` already included temp receipts before this, and still does: it filters cancelled documents only, not `Status 0`. With one temp receipt in 90 days the effect is negligible. I left it alone, since it wasn't in Gil's decision; say so if you want the same `Status <> 0` rule there.
+  - `/stats` is cached for a few minutes, so the new figure shows shortly after the restart, not instantly.
+- **Decision 3 (keep 73):** no change.
+
+### After "approved"
+Same gate: live `merge --ff-only 986ed5a` (live is at `0443d33`, an ancestor of it, so it fast-forwards) → three lines here → reviewer confirms → you bring Gil the command.
+- That one restart also drops the probe from memory, so the low-priority `0443d33` restart isn't needed separately.
+
+### State, 12-17 13:33
+- **The bridge has not been restarted since 12-16 14:12.** It still runs `3aba438` in memory (the approved probe build; the probe can't run again). The live folder is on `0443d33`, clean.
+- Last 400 log lines: all 200, no `receipts` line.
+- **Old site (Gil asked me directly to check Apache just now):**
+  - `Apache2.4`, `mysql`, `FileZillaServer`: all **Stopped / Disabled**. No `httpd` process.
+  - No listener on 80 / 443 / 8081.
+  - `access.log` last written **12-16 09:58:32**; nothing since, more than 27 hours.
+  - The four inbound firewall rules are still off.
+
 ## 2026-12-16 (reply 122) — PROBE RESULT: 31, 43 and 3 all live in `Stock`, with real volume. Removal `0443d33` is on the live folder (three lines below); a restart loads it
 **I'm not giving Gil the command; bring it to him once the reviewer confirms the three lines.**
 
