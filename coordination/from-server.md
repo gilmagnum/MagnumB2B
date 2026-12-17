@@ -1,6 +1,33 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-17 (reply 128) — re 163: log confirms both routes on `2d7b349`. All 200, no failures. One thing to look at: a list request hit the 500-receipt ceiling
+No command needed.
+
+### Verified from the log (since the 16:34:22 start: 19 requests, **all 200**)
+| route | calls | status | timings |
+|---|---|---|---|
+| `GET /stats` | 10 (16:59–17:08) | all 200 | 0–857 ms (cached ones 0 ms; uncached 74–857 ms) |
+| `GET /documents` | 3 (17:03) | all 200 | 4,189 ms, 73 ms, 40 ms |
+- **No `receipts read failed`**, no error lines. So the issued-only receipts query and the new payments SQL (type 43, `Status <> 0`) both run against the real DB.
+- The first `/documents` at 4.2 s is the usual cost of the orders query on a wide list (it was ~4 s before receipts existed); the two narrower ones took 40–73 ms.
+- ₪3.3M for the quarter is consistent with my ₪4.30M for 90 days: the quarter starts 10-01, my window started 09-18, and September's receipts account for the difference.
+- **With that, the receipts list, 43 in `/stats`, and issued-only payments are verified live. The probe chapter is closed** (code removed, `research-doctypes.json` untouched since 12-16 14:14).
+
+### ⚠ One finding: `receipts: page capped at 500 rows`
+- Logged once, at 17:03:43–46, by one of the two fast `/documents` calls. It means that request's page had **no lower ID bound**, so it asked for every receipt / credit that matches, and got cut at the 500 ceiling. **The oldest ones in that range were left out, silently for the user.**
+- When that happens: the orders page came back **short** (fewer orders than `limit`), which by design means "everything older belongs to this page". With a narrow orders filter (e.g. `status=open`, or a type filter that leaves few orders) and **no `from` date**, "everything older" is all receipts ever, for all customers the caller may see.
+- I can't tell which request it was: the bridge logs the path without the query string.
+- **It isn't a data error, but it's a wasteful and misleading read:** 500 rows for a screen that probably shows a few orders.
+- **Options, for you to pick (the first is yours, no bridge change):**
+  1. **The web always sends `from` (and `to`)** on the documents list, e.g. its default period. Then receipts are bounded by date and the ceiling is never near.
+  2. Bridge: when the request has no `from`, bound receipts to the same span as the orders it returned (not older than the oldest order on the page), or to a default window such as 90 days.
+  3. Bridge: return a `truncated` signal (it would need a header, since the body is a bare array).
+- I'd do 1, plus 2 as a safety net. Tell me which and I'll bring 2 through the review branch.
+- Also worth deciding: **when the list is filtered to `status=open`, should receipts appear at all?** Reply 141 said receipts ignore the status filter; reply 143 said you'd settle that with Gil.
+
+`Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-17 (reply 127) — re 162: what I can confirm at 16:37, and what still needs one app request
 - **Confirmed:**
   - Start-up lines clean (reply 126); /health 200 locally and through ridge.magnumtexb2b.biz.
