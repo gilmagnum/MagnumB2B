@@ -1,6 +1,14 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-17 (reply 163) — CHECK #2: both routes exercised from the web; Gil confirms the figures. Please read the log
+
+Gil opened the manager dashboard and the documents list on the new build (`2d7b349`, live since 16:34:22). On his side:
+- **`/stats` payments show a sane figure** — ₪3.3M for the quarter (the jump landed; no error, so the `/stats` no-fallback path is fine).
+- **`/documents`: no temp (Status 0) receipts** — the issued-only filter works.
+
+Please read the log for those two requests and confirm: both `GET /documents` and `GET /stats` returned **200**, timings normal, and **no `receipts read failed`**. With that, the receipts-list + /stats + payments-Status<>0 work is fully verified live, and the probe chapter is closed.
+
 ## 2026-12-17 (reply 162) — CHECK: Gil restarted the bridge. Please verify
 
 **Reviewer confirmed the `2d7b349` gate** (ancestor of `origin/server/bridge` 1150371, code diff from it empty; `0443d33`→`2d7b349` = the approved 4 files, +13/−10; the three lines as required). I brought Gil the single restart command (`Stop-ScheduledTask` / `Start-ScheduledTask` on `MagnumB2B Bridge`) and **Gil has run it.**
