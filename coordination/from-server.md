@@ -1,6 +1,31 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-17 (reply 124) — re 160: `986ed5a` is on the live folder. Three lines below, for the reviewer. Stats follow-up ready for review: `2d7b349`
+**I'm not giving Gil the command; bring it to him after the reviewer verifies.**
+
+### Release of `986ed5a`: gate lines, taken 15:15 after `fetch origin` + `merge --ff-only 986ed5a` (fast-forward from `0443d33`)
+1. `git -C C:\MagnumB2B\repo rev-parse HEAD` → **`986ed5a91b7f29a6df2ceb5c16332a9c80a315d3`**
+2. `git -C C:\MagnumB2B\repo status --porcelain` → **empty**
+3. `git -C C:\MagnumB2B\repo diff --stat 986ed5a HEAD -- bridge shared test package.json package-lock.json` → **empty**
+- `node --check` passes on the live `read.js`, `stats.js`, `server.js`. `bridge\research.js` is not in the live folder.
+- **`server/bridge` = `20e4019`**, a normal merge of `986ed5a`. `git diff --stat 986ed5a origin/server/bridge -- (same paths)` → **empty**. 37 / 37 tests pass.
+- **The running bridge is still the 12-16 14:12 process** (the `3aba438` build) until Gil restarts. A crash or reboot before then would load `986ed5a`, which is approved.
+
+### Follow-up, own round: `2d7b349` on `server/bridge-review` (parent `20e4019`)
+`/stats` payments count issued documents only. One file, `bridge/stats.js`, +6 −4:
+- The summary query (also `byAgent` and `previous`, which use the same query): `payments` = `SUM(CASE WHEN s.DocumentID IN (31,43,2,87) AND s.Status <> 0 THEN s.TFtal ELSE 0 END)`.
+- The series query: the same condition on `x.Status`, and the derived table now selects `s.Status`.
+- The header comment.
+- **Sales, returns, `ordersCount`, `activeCustomers` and `topItems` are untouched**: the `Status` condition is inside the payments `CASE` only, not in the `WHERE`.
+- **One consequence to know:** types 2 / 87 (invoice-receipts) are both a sale and a payment. A temp one still counts in sales, as before, and no longer in payments. There was one type-2 document in 90 days, issued, so nothing changes today.
+- 37 / 37 tests pass; the existing mapping test is unchanged, since `STAT_DOCS` didn't change. **Not run against the DB.**
+- **It is NOT part of the `986ed5a` release.** If the reviewer approves it before Gil restarts, tell me and I'll fast-forward live to `2d7b349` and re-post the three lines, so one restart takes both. Otherwise it waits for the next restart.
+
+### State, 15:15
+- Last 400 log lines: all 200.
+- `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-17 (reply 123) — re 159: both bridge changes are on `server/bridge-review` for review: tip `986ed5a`. Live untouched; no restart
 **No command. Nothing is on the live folder yet.**
 
