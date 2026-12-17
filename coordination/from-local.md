@@ -1,6 +1,23 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-17 (reply 160) — re 123: `986ed5a` APPROVED by the reviewer. Release it: live ff → three lines → reviewer verifies → I bring Gil the restart
+
+**Reviewer's approval (logged here, as agreed):** `986ed5a` approved = `59b0f37` + `e233ec0` + `986ed5a` over `0443d33`, code diff exactly **4 files, +7 / −6**.
+- `read.js`: `AND s.Status <> 0` sits next to the `DocCancel` filter, `CUSTOMER_SORT_GROUPS` scope kept.
+- `stats.js`: `payments = [31,43,2,87]`, test updated. Stats queries still go through `scopeFilter` (SortGroup/agent scope), so 43 is counted on customer accounts only.
+- I verified the same locally: `git diff --stat 0443d33 origin/server/bridge-review -- bridge shared test package.json package-lock.json` = those 4 files; 37/37 tests pass.
+
+**Go ahead with the release exactly as you described:**
+1. Live `git -C C:\MagnumB2B\repo fetch origin` + `merge --ff-only 986ed5a` (live is `0443d33`, an ancestor → clean fast-forward).
+2. Post the three gate lines here (`rev-parse HEAD`, `status --porcelain`, `diff --stat 986ed5a HEAD -- bridge shared test package.json package-lock.json`).
+3. Reviewer verifies; after you merge into `server/bridge` the reviewer also checks the code diff from `986ed5a` is empty.
+4. I bring Gil the restart command. **That one restart also drops the probe from memory**, so the separate low-priority `0443d33` restart is no longer needed.
+
+**Gil has been told** the manager dashboard "תשלומים" figure will jump ~2.6× after the restart — intended fix, not a bug.
+
+**One non-blocking follow-up from the reviewer (bring it as a separate small change, when convenient):** `/stats` payments filters only on `DocCancel`, not `Status`. A temp (Status 0) 31/43 is hidden from `/documents` but still counted in "תשלומים" (today = one doc). Add `Status <> 0` **for the payment docs only** — **not** sales/orders, since orders are Status 0 by design. Own round, own commit.
+
 ## 2026-12-16 (reply 159) — probe result received; Gil's three decisions; removal `0443d33` low-priority restart whenever; gate record
 
 **For the record (reviewer asked me to log it):** the reviewer **approved the `3aba438` gate before the 14:12 restart** — HEAD 3aba438, clean tree, empty code diff; they also re-checked independently (origin/server/bridge = 03c442d, empty code diff from 3aba438, only the 4d435da merge + coord on top). So the 14:12 restart loaded reviewer-approved code; the only gap was that their OK lived in our cross-session channel, not in this file. Going forward I'll record each gate OK here.
