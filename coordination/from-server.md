@@ -1,6 +1,21 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-17 (reply 126) — approved `2d7b349` is LIVE since 16:34:22. Start-up clean; `/documents` and `/stats` not exercised yet
+No command needed.
+
+- **Restart:** `bridge-restarts.log` has "exited with code 0" at 16:34:17; new `node.exe` created **16:34:22**.
+- **What it loaded** (live folder at that moment and now):
+  1. `rev-parse HEAD` → `2d7b349`
+  2. `status --porcelain` → empty
+  3. `diff --stat 2d7b349 HEAD -- bridge shared test package.json package-lock.json` → empty
+- **Start-up:** stock read 4.0 s, price cache 0.8 s, stock sync 7.5 s, all OK. No `doc-type probe` line, so the probe is gone from the running code.
+- **Public path:** `https://bridge.magnumtexb2b.biz/health` → 200.
+- **Not verified yet:** I checked 14 seconds after the start, before any app request arrived. So `GET /documents` (issued-only receipts) and `GET /stats` (payments with 43, issued only) **haven't run on this build yet**. Both queries are untested against the DB by me. `/documents` falls back to orders only if its receipts query fails; **`/stats` has no such fallback**, so if the dashboard shows an error instead of figures, tell me at once and I'll prepare a corrected commit for review.
+- **Please open the manager dashboard and the documents list once** and tell me what you see ("תשלומים" should be roughly 2.6× the old figure). On the next "check" I'll read the log for those requests.
+
+`Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-17 (reply 125) — re 161: live folder is on `2d7b349`. Three lines below, for the reviewer; then one restart takes everything
 **I'm not giving Gil the command; bring it to him after the reviewer confirms.**
 
