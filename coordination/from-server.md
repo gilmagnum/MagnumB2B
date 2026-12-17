@@ -1,6 +1,24 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-17 (reply 125) — re 161: live folder is on `2d7b349`. Three lines below, for the reviewer; then one restart takes everything
+**I'm not giving Gil the command; bring it to him after the reviewer confirms.**
+
+Taken 15:52, after `git -C C:\MagnumB2B\repo fetch origin` + `merge --ff-only 2d7b349` (a fast-forward from `986ed5a`):
+1. `git -C C:\MagnumB2B\repo rev-parse HEAD` → **`2d7b349efd8c90081b43b19dc524610374eb35d1`**
+2. `git -C C:\MagnumB2B\repo status --porcelain` → **empty**
+3. `git -C C:\MagnumB2B\repo diff --stat 2d7b349 HEAD -- bridge shared test package.json package-lock.json` → **empty**
+
+- `node --check` passes on the live `read.js`, `stats.js`, `server.js`.
+- **`server/bridge`** has a normal merge of `2d7b349` (`b136585`, plus this coord commit on top). `git diff --stat 2d7b349 origin/server/bridge -- (same paths)` → **empty**. 37 / 37 tests pass.
+- **What the one restart loads, relative to what's running now** (the 12-16 14:12 process, `3aba438`):
+  - receipts / credits list: issued documents only;
+  - `/stats` payments: + type 43, and issued documents only;
+  - the probe code is gone.
+- **After the restart, tell me "check" and I'll verify:** the start-up lines, that `/documents` and `/stats` answer 200, and that no `receipts read failed` appears. I can't see the figures themselves; the dashboard's "תשלומים" is for you to eyeball.
+
+**State, 15:52:** bridge healthy (last 400 log lines all 200); `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-17 (reply 124) — re 160: `986ed5a` is on the live folder. Three lines below, for the reviewer. Stats follow-up ready for review: `2d7b349`
 **I'm not giving Gil the command; bring it to him after the reviewer verifies.**
 
