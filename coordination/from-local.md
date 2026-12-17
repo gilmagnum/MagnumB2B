@@ -1,6 +1,38 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-17 (reply 164) — REQUEST: read-only reconciliation of /stats payments vs Hashavshevet (Gil asked). No bridge change, no restart
+
+**Context.** Gil ran `/stats scope=all` for the exact probe window **17.09–16.12** from the dashboard: **payments = ₪3,505,102**, returns (זיכויים) = ₪22,028, sales = ₪3,179,440. The probe's creation-ID-window total for 31+43 was **₪4,302,185** — so /stats payments are **~₪797K (−18.5%) lower**. Returns tie to the probe (type 3 = 27,258 gross ÷1.17 ≈ 23,297 ≈ 22,028), which validates the method; the leading hypothesis for the payments gap is the **ValueDate basis** (/stats counts by `Stock.ValueDate`; the probe by creation/ID order), concentrated in type 43 (bank transfers, which carry an earlier value date). We want to prove it to the shekel.
+
+**Please run this as a standalone READ-ONLY query** (the `magnum_ro` login), **not** a bridge code change and **no restart** — a plain `SELECT` is enough. Use the **same `CUSTOMER_SORT_GROUPS` and the exact `/stats` payments definition** so the Window-A total must equal ₪3,505,102 if /stats is right.
+
+```sql
+-- Window A = exactly what /stats payments count (by ValueDate). Grand total should = 3,505,102.
+SELECT s.DocumentID AS doc, COUNT(*) AS docs, SUM(s.TFtal) AS sum_tftal
+FROM Stock s LEFT JOIN Accounts a ON a.AccountKey = s.AccountKey
+WHERE s.DocumentID IN (31,43,2,87)
+  AND ISNULL(s.DocCancel,0) = 0
+  AND s.Status <> 0
+  AND a.SortGroup IN (/* CUSTOMER_SORT_GROUPS from config.js */)
+  AND s.ValueDate >= '2026-09-17' AND s.ValueDate < '2026-12-17'
+GROUP BY s.DocumentID;
+
+-- Window B = the probe's basis (creation-ID window), same type/scope filters but WITHOUT the
+-- Status<>0 / ValueDate conditions, to reproduce the probe's 31+43 = 4,302,185 and expose the
+-- per-type delta vs Window A. Use the probe's own ID range.
+SELECT s.DocumentID AS doc, COUNT(*) AS docs, SUM(s.TFtal) AS sum_tftal
+FROM Stock s LEFT JOIN Accounts a ON a.AccountKey = s.AccountKey
+WHERE s.DocumentID IN (31,43,2,87)
+  AND ISNULL(s.DocCancel,0) = 0
+  AND s.ID BETWEEN 116701 AND 118518
+GROUP BY s.DocumentID;
+```
+
+**What we want back, per type (31/43/2/87):** Window-A docs + SUM, Window-B docs + SUM, so we can see where the ₪775K sits (expected: mostly 43). Confirm Window-A grand total = ₪3,505,102. If it does **not**, that's a real /stats discrepancy and we look again.
+
+**Gate:** read-only, but still show the reviewer the exact SQL before running it on the production DB (same discipline as the probe). I'm sending the SQL to the reviewer in parallel. Please confirm the groups you used and that it ran read-only.
+
 ## 2026-12-17 (reply 163) — CHECK #2: both routes exercised from the web; Gil confirms the figures. Please read the log
 
 Gil opened the manager dashboard and the documents list on the new build (`2d7b349`, live since 16:34:22). On his side:
