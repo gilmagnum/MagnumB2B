@@ -5,7 +5,9 @@
 //   ordersCount 6 הזמנה, 11 הזמנת סוכן
 //   payments    31 קבלה, 43 העברה ישירה לבנק (reply 159) + 2/87 (invoice-receipts are payments too)
 // Amounts: sales/returns = TFtal / (1 + VatPrc/100) = net of VAT, after the order discount;
-// payments = TFtal (what was received, incl. VAT). Cancelled documents (DocCancel=1) are excluded.
+// payments = TFtal (what was received, incl. VAT), issued documents only (Status <> 0, reply 160: a temp
+// receipt is not money collected; sales / orders keep counting temp documents as before).
+// Cancelled documents (DocCancel=1) are excluded.
 import { query, key, sql } from './db.js';
 import { CUSTOMER_SORT_GROUPS } from './config.js';
 
@@ -97,7 +99,7 @@ async function totals(range, scope, { byAgent = false } = {}) {
             ${sum(STAT_DOCS.sales, net)} AS sales,
             ${sum(STAT_DOCS.returns, `ABS(${net})`)} AS returns,
             ${sum(STAT_DOCS.orders, '1')} AS ordersCount,
-            ${sum(STAT_DOCS.payments, 's.TFtal')} AS payments,
+            SUM(CASE WHEN s.DocumentID IN (${inList(STAT_DOCS.payments)}) AND s.Status <> 0 THEN s.TFtal ELSE 0 END) AS payments,
             COUNT(DISTINCT CASE WHEN s.DocumentID IN (${inList(STAT_DOCS.sales)}) THEN s.AccountKey END) AS activeCustomers
      FROM Stock s LEFT JOIN Accounts a ON a.AccountKey = s.AccountKey
      WHERE s.ValueDate >= @from AND s.ValueDate < DATEADD(day, 1, @to)
@@ -256,9 +258,9 @@ async function series(range, scope) {
   const rows = await query(
     `SELECT x.b,
             SUM(CASE WHEN x.DocumentID IN (${inList(STAT_DOCS.sales)}) THEN x.TFtal / (1 + ISNULL(x.VatPrc, 0) / 100) ELSE 0 END) AS sales,
-            SUM(CASE WHEN x.DocumentID IN (${inList(STAT_DOCS.payments)}) THEN x.TFtal ELSE 0 END) AS payments
+            SUM(CASE WHEN x.DocumentID IN (${inList(STAT_DOCS.payments)}) AND x.Status <> 0 THEN x.TFtal ELSE 0 END) AS payments
      FROM (
-       SELECT ${idx} AS b, s.DocumentID, s.TFtal, s.VatPrc
+       SELECT ${idx} AS b, s.DocumentID, s.TFtal, s.VatPrc, s.Status
        FROM Stock s LEFT JOIN Accounts a ON a.AccountKey = s.AccountKey
        WHERE s.ValueDate >= @from AND s.ValueDate < DATEADD(day, 1, @to)
          AND s.DocumentID IN (${inList([...STAT_DOCS.sales, ...STAT_DOCS.payments])}) AND ISNULL(s.DocCancel, 0) = 0${where}
