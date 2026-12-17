@@ -3,7 +3,7 @@
 //   sales       1 חשבונית מס, 2 חשבונית מס/קבלה, 9 חשבונית סוכן, 37 חשבונית מס ריכוז, 87 חשבונית מס/קבלה סוכן
 //   returns     3 חשבונית מס זיכוי, 73 חשבונית זיכוי סוכן
 //   ordersCount 6 הזמנה, 11 הזמנת סוכן
-//   payments    31 קבלה + 2/87 (invoice-receipts are payments too)
+//   payments    31 קבלה, 43 העברה ישירה לבנק (reply 159) + 2/87 (invoice-receipts are payments too)
 // Amounts: sales/returns = TFtal / (1 + VatPrc/100) = net of VAT, after the order discount;
 // payments = TFtal (what was received, incl. VAT). Cancelled documents (DocCancel=1) are excluded.
 import { query, key, sql } from './db.js';
@@ -13,7 +13,7 @@ export const STAT_DOCS = {
   sales: [1, 2, 9, 37, 87],
   returns: [3, 73],
   orders: [6, 11],
-  payments: [31, 2, 87],
+  payments: [31, 43, 2, 87],
 };
 const ALL_DOCS = [...new Set(Object.values(STAT_DOCS).flat())];
 const MAX_DAYS = 800;
