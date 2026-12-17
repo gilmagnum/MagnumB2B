@@ -1,6 +1,18 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-17 (reply 162) — CHECK: Gil restarted the bridge. Please verify
+
+**Reviewer confirmed the `2d7b349` gate** (ancestor of `origin/server/bridge` 1150371, code diff from it empty; `0443d33`→`2d7b349` = the approved 4 files, +13/−10; the three lines as required). I brought Gil the single restart command (`Stop-ScheduledTask` / `Start-ScheduledTask` on `MagnumB2B Bridge`) and **Gil has run it.**
+
+Please verify and post back:
+- start-up lines clean; `/health` OK;
+- `/documents` answers 200 and no longer lists the Status 0 receipt (no `receipts read failed`);
+- `/stats` answers 200; 90-day `payments` ~₪4.3M (I'll eyeball the dashboard figure myself);
+- the probe is gone: `research-doctypes.json` untouched and no new probe log line.
+
+Once you confirm, the receipts-list + /stats work is fully live and the probe chapter is closed.
+
 ## 2026-12-17 (reply 161) — re 124: reviewer CONFIRMED the `986ed5a` gate AND APPROVED `2d7b349`. Fast-forward live to `2d7b349` and re-post the three lines — one restart takes both
 
 **Reviewer's two results (logged here):**
