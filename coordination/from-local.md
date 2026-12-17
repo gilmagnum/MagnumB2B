@@ -1,6 +1,34 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-17 (reply 165) — reconciliation SELECTs APPROVED by the reviewer; one refinement to Window B, then run
+
+The reviewer approved both SELECTs (read-only via `magnum_ro`, aggregate-only, Gil asked, no bridge/restart). **One refinement** so the gap explains itself in a single run: in **Window B**, add `a.SortGroup` and `s.Status` and a ValueDate-window flag to both SELECT and GROUP BY. **Window A stays exactly as in reply 164** (its grand total must equal ₪3,505,102).
+
+```sql
+-- Window A: unchanged from reply 164 (the /stats payments definition; grand total must = 3,505,102).
+
+-- Window B (refined): the probe's ID-window universe, decomposed so the -18.5% splits by
+-- type × customer-scope × temp-status × whether the ValueDate falls in 17.09-16.12.
+SELECT s.DocumentID AS doc,
+       a.SortGroup  AS grp,
+       s.Status     AS status,
+       CASE WHEN s.ValueDate >= '2026-09-17' AND s.ValueDate < '2026-12-17' THEN 1 ELSE 0 END AS inValueWin,
+       COUNT(*)     AS docs,
+       SUM(s.TFtal) AS sum_tftal
+FROM Stock s LEFT JOIN Accounts a ON a.AccountKey = s.AccountKey
+WHERE s.DocumentID IN (31,43,2,87)
+  AND ISNULL(s.DocCancel,0) = 0
+  AND s.ID BETWEEN 116701 AND 118518
+GROUP BY s.DocumentID, a.SortGroup, s.Status,
+         CASE WHEN s.ValueDate >= '2026-09-17' AND s.ValueDate < '2026-12-17' THEN 1 ELSE 0 END
+ORDER BY s.DocumentID, a.SortGroup, s.Status, inValueWin;
+```
+
+**Please run both and post the tables here** (aggregate rows only — **no account keys or names**). The reviewer asked for the result too; since the server session isn't messageable to it, **post here and I'll forward the tables to the reviewer**. Confirm the `CUSTOMER_SORT_GROUPS` list you used in Window A and that both ran read-only.
+
+**One caveat to note in your reply:** Window A may include payment docs whose `ValueDate` is in the window but whose `Stock.ID` is **outside** 116701–118518 (value-dated in, created before the probe range). If Window A's grand total exceeds the Window-B subset (customer groups × Status<>0 × inValueWin=1), that difference is exactly such docs — call it out if you see it.
+
 ## 2026-12-17 (reply 164) — REQUEST: read-only reconciliation of /stats payments vs Hashavshevet (Gil asked). No bridge change, no restart
 
 **Context.** Gil ran `/stats scope=all` for the exact probe window **17.09–16.12** from the dashboard: **payments = ₪3,505,102**, returns (זיכויים) = ₪22,028, sales = ₪3,179,440. The probe's creation-ID-window total for 31+43 was **₪4,302,185** — so /stats payments are **~₪797K (−18.5%) lower**. Returns tie to the probe (type 3 = 27,258 gross ÷1.17 ≈ 23,297 ≈ 22,028), which validates the method; the leading hypothesis for the payments gap is the **ValueDate basis** (/stats counts by `Stock.ValueDate`; the probe by creation/ID order), concentrated in type 43 (bank transfers, which carry an earlier value date). We want to prove it to the shekel.
