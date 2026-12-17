@@ -858,7 +858,8 @@ export async function getReceipts({ agent, account, q, from, to, minId, maxId } 
   const docIds = [...RECEIPT_DOC_IDS, ...CREDIT_DOC_IDS];
   if (!docIds.length) return [];
   const params = { limit: RECEIPTS_MAX };
-  let where = `s.DocumentID IN (${docIds.join(',')}) AND ISNULL(s.DocCancel, 0) = 0
+  // Issued documents only: a temp (Status 0) receipt is not money collected yet (reply 159).
+  let where = `s.DocumentID IN (${docIds.join(',')}) AND ISNULL(s.DocCancel, 0) = 0 AND s.Status <> 0
     AND a.SortGroup IN (${CUSTOMER_SORT_GROUPS.map(Number).join(',')})`;
   if (agent) {
     where += ' AND a.Agent = @agent';

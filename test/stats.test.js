@@ -22,7 +22,7 @@ test('validation rejects bad input before touching the database', async () => {
 });
 
 test('document mapping matches what we tell the web app', () => {
-  assert.deepEqual(STAT_DOCS, { sales: [1, 2, 9, 37, 87], returns: [3, 73], orders: [6, 11], payments: [31, 2, 87] });
+  assert.deepEqual(STAT_DOCS, { sales: [1, 2, 9, 37, 87], returns: [3, 73], orders: [6, 11], payments: [31, 43, 2, 87] });
 });
 
 test('series bucketing stays at ~90 points or fewer', async () => {

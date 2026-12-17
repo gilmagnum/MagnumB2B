@@ -140,7 +140,7 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
   (₪; `balance` = Accounts.Balance raw: **negative = customer owes us** (יתרה לתשלום; the web shows -balance); `obligo` = Accounts.Obligo). 403 if `agent` isn't the customer's agent.
 - `GET /stats?scope=account|agent|all&account=&agent=&from=YYYY-MM-DD&to=YYYY-MM-DD[&compare=1][&central=1]` →
   `{ period:{from,to}, sales, returns, ordersCount, payments, topItems:[{itemkey,name,qty,value}], byAgent?:[{agentId,agentName,sales,ordersCount,payments}], previous?:{sales,returns,ordersCount,payments} }`.
-  Mapping (DocumentID): **sales** 1,2,9,37,87 · **returns** 3,73 · **ordersCount** 6,11 · **payments** 31 (+2,87 invoice-receipts).
+  Mapping (DocumentID): **sales** 1,2,9,37,87 · **returns** 3,73 · **ordersCount** 6,11 · **payments** 31, 43 העברה ישירה לבנק (+2,87 invoice-receipts).
   sales/returns/topItems.value = net of VAT after the order discount; payments = incl. VAT. By Stock.ValueDate, cancelled docs excluded.
   Also: `activeCustomers` (distinct customers with a sale in range; also in `previous`), `topCustomers:[{accountKey,name,sales,ordersCount,branches?}]` (with `central=1`: rolled up to the central account Accounts.AssignKey, `branches` = accounts in the row)
   (top 10 by sales), `series:[{date,sales,payments}]` (ascending, zero-filled; bucket = day ≤90 days, week ≤630 days, else month;
@@ -160,7 +160,7 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
   - **Receipts, `isReceipt: true`:** `documentId` 31 קבלה, 43 העברה ישירה לבנק (`RECEIPT_DOC_IDS`). Payment-only, no product lines.
   - **Credits, `isCredit: true`:** `documentId` 3 חשבונית מס זיכוי, 73 חשבונית זיכוי סוכן (`CREDIT_DOC_IDS`). These have product lines; `GET /documents/:id` works for them.
   - Decide by the flags, not by a hardcoded id.
-  - Same `agent` / `account` / `from` / `to` / `q` filters as orders. **Not** subject to `status`. Cancelled documents are left out.
+  - Same `agent` / `account` / `from` / `to` / `q` filters as orders. **Not** subject to `status`. Cancelled and unissued (temp, Status 0) documents are left out, so a listed row's `status` is always `produced`.
   - Only for admin / superadmin / system and role `agent`; picker / unknown role get none. `receipts=0` leaves them out.
   - Paging: page k carries the receipts between its own lowest order and the previous page's lowest order (page 1: no upper bound; a short or empty page: everything older), so no receipt is lost between pages. A page may hold more than `limit` rows (up to 500 extra); keep paging by the number of **orders** (rows with neither flag).
 - **List scoping (reply 143):** on `GET /documents` and `GET /picking/queue`, role `agent` always gets their own `x-app-agent`, whatever `agent=` says (403 without a number).
