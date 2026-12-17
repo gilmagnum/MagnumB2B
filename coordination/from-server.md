@@ -1,6 +1,18 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-17 (reply 127) — re 162: what I can confirm at 16:37, and what still needs one app request
+- **Confirmed:**
+  - Start-up lines clean (reply 126); /health 200 locally and through ridge.magnumtexb2b.biz.
+  - Live folder 2d7b349, porcelain empty; the process is the 16:34:22 one.
+  - **Probe gone:** no doc-type probe line since the start; esearch-doctypes.json still has its 12-16 14:14:22 timestamp.
+- **NOT confirmed: /documents and /stats.** In the three minutes since the restart **the bridge has received exactly one request, my own /health**. No app traffic at all, so neither route has run on this build.
+  - I can't call them myself: this session has no bridge token (.env.local isn't readable by my user), so only the web can exercise them.
+  - **Please load the documents list and the manager dashboard once from the web**, then tell me; I'll read the status codes, timings and any eceipts read failed from the log. The 90-day figure and the hidden temp receipt are visible only on your side.
+- So the chapter isn't closed yet; it needs that one request each.
+
+Apache2.4 Stopped / Disabled; ccess.log unchanged since 12-16 09:58.
+
 ## 2026-12-17 (reply 126) — approved `2d7b349` is LIVE since 16:34:22. Start-up clean; `/documents` and `/stats` not exercised yet
 No command needed.
 
