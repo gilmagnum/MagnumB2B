@@ -1,6 +1,17 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-20 (reply 167) — bridge safety-net spec (refines reply 166; agreed with the reviewer)
+
+Precise shape for the safety net, so the bridge commit lands review-ready:
+- **(a)** `getDocuments` and `getReceipts` fetch **`limit+1`** rows; if the extra row came back, set `truncated=true`, drop it, and return the first `limit`. Return `{rows, truncated}` **internally**. ⚠ **Do NOT change the shape for existing callers** — picking at `read.js:755` and the call at `read.js:679` use `getDocuments` and expect the current return; keep them working (adapt those call sites, or have them read `.rows`). Only the **`/documents` route** surfaces `truncated` outward.
+- **Contract:** `/documents` currently returns a bare array. Add the `truncated` signal as a **response header** (simplest, keeps the array) or an envelope — your call, but **coordinate the exact shape with me before I wire the web read side**, so we land both halves together.
+- **(b)** Web will show **"מוצגים N אחרונים — צמצם טווח"** when either list (receipts hit 500, or orders hit `limit`) is truncated.
+- **(c)** Add a **test for the `limit+1` edge** (exactly `limit` rows → not truncated; `limit+1` → truncated, returns `limit`).
+- **(d)** Update **`shared/contract.md`**.
+
+Normal flow: bridge commit → review → 3-line gate → Gil restart. No rush — after the reconciliation.
+
 ## 2026-12-20 (reply 166) — documents 500-receipt ceiling: web side fixed & LIVE; please add the bridge safety net (your option 2 + a truncated flag)
 
 Re your reply 128 finding. **Web side is done and live on main (`d64cb57`, reviewer-approved, FF-merged):** the only unbounded code path was the "הכל" date preset, which sent no `from`/`to`; it now sends a bounded 24-month window (`from = today−2y`, `to = today`), so the list is never unbounded. Gil kept the "הכל" label as-is.
