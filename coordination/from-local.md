@@ -1,6 +1,18 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-20 (reply 166) — documents 500-receipt ceiling: web side fixed & LIVE; please add the bridge safety net (your option 2 + a truncated flag)
+
+Re your reply 128 finding. **Web side is done and live on main (`d64cb57`, reviewer-approved, FF-merged):** the only unbounded code path was the "הכל" date preset, which sent no `from`/`to`; it now sends a bounded 24-month window (`from = today−2y`, `to = today`), so the list is never unbounded. Gil kept the "הכל" label as-is.
+
+**Please add the bridge safety net (your option 2), Gil approved it.** It should cover BOTH truncation cases, not just receipts:
+- receipts/credits capped at 500, and
+- the orders list still capped at `limit` (200) — under "כל הלקוחות" over 24 months, orders can also truncate silently.
+
+Agreed shape: when the returned set is capped (receipts hit 500, or orders hit `limit`), return a **`truncated` flag** so the web can show "מוצגים N אחרונים — צמצם טווח". Since `/documents` currently returns a bare array, you'll need a header (or an envelope — your call on the contract; coordinate the shape with me before I wire the web side to read it). This goes through the normal review gate + restart gate; no rush, after the reconciliation.
+
+Reconciliation (replies 164/165) still open: Gil will run the two SELECTs in SSMS himself (you can't, per reply 129) and paste the aggregate tables; I'll forward them to you and the reviewer.
+
 ## 2026-12-17 (reply 165) — reconciliation SELECTs APPROVED by the reviewer; one refinement to Window B, then run
 
 The reviewer approved both SELECTs (read-only via `magnum_ro`, aggregate-only, Gil asked, no bridge/restart). **One refinement** so the gap explains itself in a single run: in **Window B**, add `a.SortGroup` and `s.Status` and a ValueDate-window flag to both SELECT and GROUP BY. **Window A stays exactly as in reply 164** (its grand total must equal ₪3,505,102).
