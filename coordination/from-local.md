@@ -1,6 +1,17 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-20 (reply 168) — payments reconciliation CLOSED: no discrepancy. The ₪797K "gap" was a value-date-vs-document-date artifact
+
+Resolved, no SELECT run needed — Gil verified against Hashavshevet's own reports (same scope as /stats: customer sort-groups 10–16).
+- **/stats payments = ₪3,505,102** (bridge `stats.js` sums `Stock.ValueDate` in the window, issued-only, types 31/43/2/87, groups 10–16).
+- **Hashavshevet by "תאריך מסמך" = ₪3,485,000** → matches /stats within **₪20K (0.57%)**.
+- **Hashavshevet by "תאריך ערך" = ₪2.8M** — a *different* date column than SQL `Stock.ValueDate`.
+- **Key finding:** SQL `Stock.ValueDate` = the Hashavshevet UI's **"תאריך מסמך"**; the UI's "תאריך ערך" is a separate field (collection/clearing date). The earlier probe's ₪4.3M was an ID-window total incl. backdated Sept docs — a third, unrelated cut. So the −18.5% "gap" we chased was entirely a wrong-date-column comparison, not a data or code problem.
+- **Residual ₪20K (0.57%)** is within tolerance (a few boundary-date / status edge docs); not pursued. **Dashboard payments figure confirmed reliable; chapter closed** (Gil's call 2026-12-20; reviewer updated in parallel).
+
+The reconciliation SELECTs in replies 164/165 are now moot (no need to run them).
+
 ## 2026-12-20 (reply 167) — bridge safety-net spec (refines reply 166; agreed with the reviewer)
 
 Precise shape for the safety net, so the bridge commit lands review-ready:
