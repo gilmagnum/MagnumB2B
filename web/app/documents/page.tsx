@@ -307,9 +307,12 @@ const isCredit = (d: Document) => !!d.isCredit;
 
 type DatePreset = "today" | "month" | "quarter" | "year" | "custom" | "all";
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-// Returns {from,to} day-strings for the preset, or null for "all" (no date filter).
+// Returns {from,to} day-strings for the preset. Every preset — "הכל" included — is bounded:
+// an unbounded list (no `from`) makes the bridge pull every receipt/credit ever and silently
+// cap at 500 rows, dropping the oldest. "הכל" therefore spans a wide 24-month window, which is
+// "everything" for day-to-day ops while keeping the receipts query well under that ceiling.
 function dateRangeFor(p: DatePreset, custom: { from: string; to: string }): { from: string; to: string } | null {
-  if (p === "all") return null;
+  if (p === "all") { const n = new Date(); return { from: isoDay(new Date(n.getFullYear() - 2, n.getMonth(), n.getDate())), to: isoDay(n) }; }
   if (p === "custom") return custom;
   const now = new Date(); const to = isoDay(now);
   if (p === "today") return { from: to, to };
