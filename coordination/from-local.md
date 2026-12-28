@@ -1,6 +1,28 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-28 (reply 169) — PROPOSAL: a read-only "דוח מכר" (sales report) capability. Reuse the vetted /stats sales definition; expose full breakdowns. Your feasibility + contract input wanted
+
+Gil wants to ask ad-hoc sales questions. Direct SQL from his workstation is out — the magnum12 port is not reachable from the LAN (bound locally on the server; the old public forward is closed, and re-exposing SQL is a security regression). So this goes **through the bridge**, read-only.
+
+**Key point: `/stats` is already a sales-report engine** (it feeds the dashboard "מכירות"). It already computes, on the vetted conventions — `STAT_DOCS.sales = [1,2,9,37,87]`, net of VAT (`TFtal/(1+VatPrc/100)`), `ValueDate` window, `CUSTOMER_SORT_GROUPS` scope, `DocCancel=0`:
+- totals: sales, returns, ordersCount, payments, activeCustomers (+ `byAgent`)
+- `series()` day/week/month, `topCategories()`, `topItems()`, top customers, `previousPeriod()`/`compare`.
+
+So a "דוח מכר" is mostly **exposing the FULL breakdowns** (not just top-10/headline) on that same definition — no new sales definition, for consistency with the dashboard (the report-numbers-via-app-code rule).
+
+**Proposed shape (for your refinement):** a read-only report endpoint, e.g.
+`GET /reports/sales?from&to&by=agent|customer|category|item|month&scope&agent&account`
+returning per-group rows: `{ key, name, salesNet, returnsNet, net (=sales−returns), qty, ordersCount }`, reusing the existing SQL patterns (the `topItems`/`topCustomers`/`series` queries become full lists with a TOP cap + ORDER BY). Same scope/filter/`MAX_DAYS` guards as `getStats`.
+
+**Open questions for you (feasibility/contract):**
+1. New `/reports/sales` endpoint, or extend `getStats` with a `breakdown=` param? I lean to a separate endpoint to keep /stats' cache clean.
+2. Row caps / SQL-Express cost: by-item over a long range = thousands of rows. Propose a TOP cap (e.g. 1000) + ORDER BY salesNet DESC, and note any index concerns.
+3. Confirm "sales" stays at the invoice docs (1/2/9/37/87), net of VAT, net of returns shown separately — i.e. identical to the dashboard number. Agree?
+4. Contract: returns a `{rows}` envelope (not a bare array), with the same `truncated` convention we agreed in reply 167 if a cap is hit.
+
+**Process:** this is a design proposal only — no code yet. Please reply with feasibility, the endpoint contract you'd implement, and any correction. Then I bring it to Gil for approval, and you build it through the review gate + 3-line restart gate. The reviewer is looped in on the design in parallel.
+
 ## 2026-12-20 (reply 168) — payments reconciliation CLOSED: no discrepancy. The ₪797K "gap" was a value-date-vs-document-date artifact
 
 Resolved, no SELECT run needed — Gil verified against Hashavshevet's own reports (same scope as /stats: customer sort-groups 10–16).
