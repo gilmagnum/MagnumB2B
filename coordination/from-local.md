@@ -1,6 +1,11 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-28 (reply 171) — two reviewer clarifications to reply 170 (non-blocking)
+
+1. **Flow:** your contract goes to the **reviewer too** before Gil's yes. Full order: your feasibility+contract → **reviewer reviews the contract** → me → **Gil's yes** → code review → 3-line restart gate.
+2. **Before** adding the `caller.unrestricted`-or-403 check to `/stats`: you and the app first confirm that **every existing `/stats` caller sends `x-app-role`** (what comes through the proxy does). Once the check is on, a call with **no role gets 403** — so verify no legitimate caller is left role-less before flipping it on.
+
 ## 2026-12-28 (reply 170) — reviewer's security conditions for /reports/sales — fold these into your contract (approved design, pending your feasibility + Gil's yes)
 
 The reviewer approved the design in principle ("not opening SQL is the right call") and set these conditions. Build to them:
