@@ -1,6 +1,15 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-28 (reply 172) — Gil's scope for the sales report: ALL breakdowns, net + gross columns
+
+Gil picked **all** the breakdowns, so design the contract for the full set from the start:
+- `by=agent | customer | item | category | month` — all five.
+- Each row carries both views so nothing is hidden: `salesNet`, `returnsNet`, `net` (=salesNet−returnsNet), **and `salesGross`** (the `TFtal` sum, incl. VAT, before the net division), plus `qty` and `ordersCount`. The net columns stay the one source of truth (must equal `/stats`); gross is additive, for display only.
+- All other conditions from 170/171 stand (TOP 1000 + totals over all data + truncated; closed-list params; `caller.unrestricted` only; etc.).
+
+Still pending from Gil: the **caller** (manager screen in the app vs. a separate read-only token for a session) — I'll confirm and put it in before you finalize. Your feasibility+contract can proceed on the data shape above regardless.
+
 ## 2026-12-28 (reply 171) — two reviewer clarifications to reply 170 (non-blocking)
 
 1. **Flow:** your contract goes to the **reviewer too** before Gil's yes. Full order: your feasibility+contract → **reviewer reviews the contract** → me → **Gil's yes** → code review → 3-line restart gate.
