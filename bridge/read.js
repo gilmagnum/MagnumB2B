@@ -462,11 +462,21 @@ async function ordersProducing(docNumber, orderDocIds) {
 // (Stock.BaseOrderStockId is unused, 0). Chains seen: 11->1, 6->4, 4->1, 6->1, 11->4, so two
 // levels are followed (order -> delivery note -> invoice). Receipts (31) pay invoices through
 // payment matching, not order lines, so they never appear here.
+// Pure (exported for tests): rows were fetched with one extra (limit + 1). More than `limit` came back
+// -> the list is cut: keep the first `limit` and say so (reply 167).
+export function capRows(rows, limit) {
+  return rows.length > limit ? { rows: rows.slice(0, limit), truncated: true } : { rows, truncated: false };
+}
+
+// withTruncated: true -> returns { rows, truncated } (one extra row is fetched to know whether more
+// exist). Default: the plain array, as every other caller expects.
 export async function getDocuments({
   agent, account, status = 'all', q, limit = 50, offset = 0, orderDocIds = [6, 11], picked, oldestFirst = false, from, to,
+  withTruncated = false,
 } = {}) {
+  const want = Math.min(Math.max(Number(limit) || 50, 1), 200);
   const params = {
-    limit: Math.min(Math.max(Number(limit) || 50, 1), 200),
+    limit: withTruncated ? want + 1 : want,
     offset: Math.max(Number(offset) || 0, 0),
   };
   // Transfer customers (10830): their doc-19 transfers are their "orders" - in /documents and in
@@ -511,7 +521,7 @@ export async function getDocuments({
     }
     where += ')';
   }
-  const orders = await query(
+  const fetched = await query(
     `SELECT s.ID, s.DocNumber, s.DocumentID, d.DocName, s.AccountKey, s.AccountName, a.FullName, a.Agent,
             s.IssueDate, s.TFtal, s.Status, s.ExtraText2, s.Remarks, s.ExtraRemarks
      FROM Stock s
@@ -521,10 +531,10 @@ export async function getDocuments({
      ORDER BY s.ID ${oldestFirst ? 'ASC' : 'DESC'} OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY`,
     params,
   );
-  if (!orders.length) return [];
-
-  const produced = await producedDocsFor(orders.map((o) => o.ID));
-  return orders.map((o) => toDocumentRow(o, produced.get(o.ID)));
+  const { rows: orders, truncated } = withTruncated ? capRows(fetched, want) : { rows: fetched, truncated: false };
+  const produced = orders.length ? await producedDocsFor(orders.map((o) => o.ID)) : new Map();
+  const rows = orders.map((o) => toDocumentRow(o, produced.get(o.ID)));
+  return withTruncated ? { rows, truncated } : rows;
 }
 
 // Warehouse app marker on the order: ExtraText2 = 'לוקט - <picker name>'.
@@ -854,10 +864,11 @@ export const idList = (v, dflt) => (v === undefined ? dflt : v).split(',').map((
 export const RECEIPT_DOC_IDS = idList(process.env.RECEIPT_DOC_IDS, '31,43');
 export const CREDIT_DOC_IDS = idList(process.env.CREDIT_DOC_IDS, '3,73');
 export const RECEIPTS_MAX = 500; // hard ceiling per page; the page's ID range is the real bound
+// Returns { rows, truncated }: truncated = more than RECEIPTS_MAX matched, the oldest were left out.
 export async function getReceipts({ agent, account, q, from, to, minId, maxId } = {}) {
   const docIds = [...RECEIPT_DOC_IDS, ...CREDIT_DOC_IDS];
-  if (!docIds.length) return [];
-  const params = { limit: RECEIPTS_MAX };
+  if (!docIds.length) return { rows: [], truncated: false };
+  const params = { limit: RECEIPTS_MAX + 1 };
   // Issued documents only: a temp (Status 0) receipt is not money collected yet (reply 159).
   let where = `s.DocumentID IN (${docIds.join(',')}) AND ISNULL(s.DocCancel, 0) = 0 AND s.Status <> 0
     AND a.SortGroup IN (${CUSTOMER_SORT_GROUPS.map(Number).join(',')})`;
@@ -895,7 +906,7 @@ export async function getReceipts({ agent, account, q, from, to, minId, maxId } 
     }
     where += ')';
   }
-  const rows = await query(
+  const fetched = await query(
     `SELECT TOP (@limit) s.ID, s.DocNumber, s.DocumentID, d.DocName, s.AccountKey, s.AccountName, a.FullName, a.Agent,
             s.IssueDate, s.TFtal, s.Status
      FROM Stock s
@@ -904,11 +915,15 @@ export async function getReceipts({ agent, account, q, from, to, minId, maxId } 
      WHERE ${where} ORDER BY s.ID DESC`,
     params,
   );
-  if (rows.length >= RECEIPTS_MAX) console.warn(`receipts: page capped at ${RECEIPTS_MAX} rows (older ones in this range left out)`);
-  return rows.map((o) => ({
-    ...toDocumentRow(o, []),
-    ...(CREDIT_DOC_IDS.includes(o.DocumentID) ? { isCredit: true } : { isReceipt: true }),
-  }));
+  const { rows, truncated } = capRows(fetched, RECEIPTS_MAX);
+  if (truncated) console.warn(`receipts: page capped at ${RECEIPTS_MAX} rows (older ones in this range left out)`);
+  return {
+    truncated,
+    rows: rows.map((o) => ({
+      ...toDocumentRow(o, []),
+      ...(CREDIT_DOC_IDS.includes(o.DocumentID) ? { isCredit: true } : { isReceipt: true }),
+    })),
+  };
 }
 
 // Pure (exported for tests): which receipts belong to one page of orders (newest first). Pages tile
@@ -916,11 +931,14 @@ export async function getReceipts({ agent, account, q, from, to, minId, maxId } 
 // lowest order ID (prevMinId: the order at offset - 1).
 //   first page (offset 0) -> no upper bound; a short or empty page -> no lower bound (everything older);
 //   offset > 0 with no previous order (far past the end) -> none.
-export function receiptRange(orders, { limit, offset, prevMinId }) {
+// hasMore (when known, from the limit + 1 fetch): more orders exist after this page. An exactly-full
+// LAST page then also takes everything older, instead of leaving it to an empty next page.
+export function receiptRange(orders, { limit, offset, prevMinId, hasMore }) {
   const ids = orders.map((o) => o.stockId);
+  const more = hasMore ?? ids.length >= limit;
   return {
     maxId: offset > 0 ? prevMinId : undefined,
-    minId: ids.length >= limit ? Math.min(...ids) : undefined,
+    minId: more && ids.length ? Math.min(...ids) : undefined,
     none: offset > 0 && !Number.isInteger(prevMinId),
   };
 }

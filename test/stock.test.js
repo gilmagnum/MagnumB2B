@@ -47,3 +47,18 @@ test('doc-id lists: an empty env value means none, unset means the default (repl
   assert.deepEqual(idList('0', '3,73'), []); // never DocumentID IN (0)
   assert.deepEqual(idList('31, 43,,x,-2,0,1.5', '31'), [31, 43]);
 });
+
+test('capRows: limit + 1 fetched rows tell whether the list is cut (reply 167)', async () => {
+  const { capRows } = await import('../bridge/read.js');
+  const r = (n) => Array.from({ length: n }, (_, i) => ({ ID: i + 1 }));
+  assert.deepEqual(capRows(r(0), 3), { rows: [], truncated: false });
+  assert.deepEqual(capRows(r(2), 3), { rows: r(2), truncated: false });
+  assert.deepEqual(capRows(r(3), 3), { rows: r(3), truncated: false }); // exactly limit: not truncated
+  assert.deepEqual(capRows(r(4), 3), { rows: r(3), truncated: true }); // limit + 1: truncated, returns limit
+
+  // with hasMore known, an exactly-full LAST page takes everything older (no empty next page needed)
+  const { receiptRange } = await import('../bridge/read.js');
+  const o = (id) => ({ stockId: id });
+  assert.deepEqual(receiptRange([o(90), o(80), o(70)], { limit: 3, offset: 0, hasMore: false }), { maxId: undefined, minId: undefined, none: false });
+  assert.deepEqual(receiptRange([o(90), o(80), o(70)], { limit: 3, offset: 0, hasMore: true }), { maxId: undefined, minId: 70, none: false });
+});
