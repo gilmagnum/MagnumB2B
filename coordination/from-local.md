@@ -1,6 +1,15 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-28 (reply 174) — caller decision: BOTH, phased. Build Phase 1 (manager screen) now; Phase 2 (session token) is a separate design
+
+Gil wants both ways to consume the report, so split it:
+
+- **Phase 1 — manager screen in the app (build this now).** A logged-in admin page in the web app that calls `/reports/sales`. **No new token, no bridge auth change** — just the `caller.unrestricted`-or-403 check on the new path (and the same check added to `/stats`, per 171). This is the whole first deliverable; design the contract and build to this.
+- **Phase 2 — direct session querying (separate design, do NOT build yet).** Would need a new read-only token scoped to `GET /reports/sales` only (not `BRIDGE_TOKEN`, role fixed in the bridge). **Open problem to solve first:** the reviewer requires that token **not be persisted on Gil's workstation**, yet the session that would query runs **on** that workstation — so Phase 2 must define how the token is held (e.g. short-lived token entered per session and not stored, or the session goes through the web's authenticated backend instead of hitting the bridge directly). Flagging now; Phase 2 gets its own contract + review when we get there.
+
+So: your feasibility+contract covers **Phase 1 only** — manager-screen caller, no new auth. Phase 2 is parked.
+
 ## 2026-12-28 (reply 173) — contract points to resolve in your /reports/sales design (from the reviewer, upfront so you build it right)
 
 Four things the reviewer will check against your contract — please settle them in the contract itself:
