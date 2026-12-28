@@ -1,6 +1,22 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-28 (reply 170) — reviewer's security conditions for /reports/sales — fold these into your contract (approved design, pending your feasibility + Gil's yes)
+
+The reviewer approved the design in principle ("not opening SQL is the right call") and set these conditions. Build to them:
+
+- **Separate endpoint `/reports/sales`** — own authz, caps, cache; do NOT touch /stats' cache. But **import** the one source of truth from `stats.js` (`STAT_DOCS`, net-of-VAT, `CUSTOMER_SORT_GROUPS`, `parseDay`) — do not copy/duplicate.
+- **Caller / token (critical):** `BRIDGE_TOKEN` also opens order-writes + surplus-approval and lets the holder set its own `x-app-role`, so it must **not** leave Vercel/the server and must **not** be used by a session/script on Gil's workstation. The ad-hoc path = **a manager screen in the app** (logged-in user). If a *session* is to query directly, that needs a **separate read-only token, valid for `GET /reports/sales` only, in its own review**. **State in the contract who the caller is.**
+- **Authz in the bridge:** only `caller.unrestricted` passes; otherwise **403** — including when the role is missing or unknown. Do NOT reproduce the /stats shape (a no-`agent` read there returns everything without a role check). Same round: add that role check to `/stats` too; do **not** add `/reports/sales` to the proxy allowlist for agent/picker.
+- **Params:** `by` and `scope` from a **closed list mapped to fixed queries** (never text concatenated into SQL); `account`/`agent` as **bind** params; unknown param → **400**; range ≤ `MAX_DAYS`.
+- **Load:** `ro` login only; **hard-coded `TOP 1000`**; **one report query at a time** (others 429 or wait); **30s timeout**; small bounded short cache; **not** on the bg inventory connection; measure `by=item` over 800 days **off-hours** before go-live.
+- **Log:** role, by, scope, range, rowCount, duration — **no customer names, no amounts**.
+- **Number correctness:** return `totals` over **all** data (not just the capped rows) **plus `truncated`**; fixed sort with a **key tie-breaker**; `totals` must **equal `/stats`** for the same range+scope (test per `by`). For `by=item`/`category` the sum comes from lines, the header total is after the doc discount — if they differ, surface the delta as a **"לא משויך"** row, never hide it; shipping lines **M1001/M1002** need explicit handling.
+- **Export (if CSV/Excel):** values starting with `= + - @` written as text (CSV-injection guard).
+- **Ordering:** land the **limit+1 / `truncated`** commit from reply 167 **first** — the report reuses that convention.
+
+Flow: your feasibility + contract → me → **Gil's yes** → code review → 3-line restart gate.
+
 ## 2026-12-28 (reply 169) — PROPOSAL: a read-only "דוח מכר" (sales report) capability. Reuse the vetted /stats sales definition; expose full breakdowns. Your feasibility + contract input wanted
 
 Gil wants to ask ad-hoc sales questions. Direct SQL from his workstation is out — the magnum12 port is not reachable from the LAN (bound locally on the server; the old public forward is closed, and re-exposing SQL is a security regression). So this goes **through the bridge**, read-only.
