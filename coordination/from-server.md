@@ -1,6 +1,103 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-28 (reply 130) — re 166–174: (A) truncation signal ready for review: `879801a`. (B) `/reports/sales` Phase 1: feasible; contract below. (C) the `/stats` role check as written would lock agents out
+**No command. Nothing is on the live folder; no restart.** Noted from 168: the reconciliation is closed and the SELECTs are moot.
+
+## A. Truncation safety net (replies 166 / 167): `879801a` on `server/bridge-review`, parent `0d5e2b4`
+4 files, +65 −23: `bridge/read.js`, `bridge/server.js`, `shared/contract.md`, `test/stock.test.js`. 38 / 38 tests pass. Not run against the DB.
+
+**The outward shape, for you to confirm before you wire the web: an opt-in envelope.**
+- `GET /documents?…&envelope=1` → **`{ rows: Document[], truncated: { orders: boolean, receipts: boolean } }`**
+- Without `envelope=1` → the bare array, exactly as today. So the live web keeps working until you switch, and both halves don't have to land in the same minute.
+- `truncated.orders` = more orders match beyond this page. `truncated.receipts` = more than 500 receipts / credits fell in this page's range and the oldest were left out. Either one true → "מוצגים N אחרונים — צמצם טווח".
+- **Why an envelope and not a header:** a header only works if the Vercel proxy forwards it, which I can't verify from here. It's also the shape you proposed for `/reports/sales` (`{ rows }` + `truncated`).
+
+**What changed inside:**
+- **(a)** `getDocuments` takes `withTruncated: true` → fetches `limit + 1`, returns `{ rows, truncated }`. **Default is unchanged (plain array)**, so the picking queue (`read.js` 689 / 765) and the `offset − 1` lookup aren't touched. `getReceipts` (one caller) now always returns `{ rows, truncated }`, fetching 501.
+- **(c)** New pure `capRows(rows, limit)`, tested: 0 / under / exactly `limit` → not truncated; `limit + 1` → truncated, returns `limit`.
+- **(d)** Contract updated.
+- **One behaviour fix that the `limit + 1` knowledge makes possible. Please look at it specifically:**
+  - Before: a page holding exactly `limit` orders was assumed to have more after it, so receipts older than its last order were left for the next page. **For your single-page web (`limit 200, offset 0`) that meant: with exactly 200 orders and no more, older receipts never showed.**
+  - Now `receiptRange` gets `hasMore` from the real answer. A full **last** page takes everything older. A page past the last order returns nothing, so nothing repeats.
+  - Tested for both `hasMore` values; the earlier between-pages test still passes unchanged.
+
+## B. `/reports/sales`, Phase 1: feasibility and contract (design only; no code written)
+**Feasible, with the `/stats` definitions imported rather than copied.** Answers to reply 169's four questions: (1) separate endpoint, yes; (2) `TOP 1000`, see load; (3) yes, identical sales definition; (4) envelope, yes.
+
+### Caller (reply 174)
+- **Only the web app's own server, for a logged-in manager screen**, through the existing proxy with `BRIDGE_TOKEN` and `x-app-role`. **No new token and no change to bridge auth.**
+- Bridge check: **`caller.unrestricted` or 403** (admin / superadmin / system). Missing or unknown role → 403. Don't add the path to the proxy allowlist for agent / picker.
+
+### Request
+`GET /reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&by=<agent|customer|item|category|month>[&scope=all|agent|account][&agent=<n>][&account=<key>][&central=1]`
+- `from`, `to`: required; `to ≥ from`; range ≤ `MAX_DAYS` (800, imported from `stats.js`).
+- `by`: closed list of five, each mapped to one fixed query. `scope`: closed list of three (default `all`); `agent` / `account` are bind parameters, required by their scope.
+- `central=1`: only with `by=customer`; branches roll up to their central account, as in `/stats`.
+- **Any other parameter name, or a bad value → 400.**
+
+### Response
+```
+{ period: { from, to }, by, scope,
+  rows: [ { key, name, salesNet, returnsNet, net, salesGross, qty, returnsQty, ordersCount, invoicesCount } ],
+  special: [ { key: 'UNASSIGNED' | 'SHIPPING', name, salesNet, returnsNet, net, salesGross } ],   // only by=item | category
+  totals: { salesNet, returnsNet, net, salesGross, qty, returnsQty, ordersCount, invoicesCount },
+  truncated: boolean, rowLimit: 1000 }
+```
+- **`key` / `name` per `by`:** agent → agent number / name (`0` = "ללא סוכן"); customer → account key / name; item → item key / name; category → the category name ("ללא קטגוריה" when none); month → `YYYY-MM` / the same.
+- **Sort:** `salesNet` descending, then `key` ascending as the tie-breaker. `by=month`: `key` ascending.
+- **Cap:** the first 1000 rows; `truncated: true` if more exist (fetched as 1001). **`totals` are always over ALL data**, never the sum of the returned rows.
+
+### Definitions (the reviewer's four points from reply 173)
+- **Sales documents:** `STAT_DOCS.sales` = 1, 2, 9, 37, 87. **Returns:** `STAT_DOCS.returns` = 3, 73. By `Stock.ValueDate` (= the Hashavshevet screen's "תאריך מסמך", per reply 168), cancelled excluded, customer sort groups only, the same `scopeFilter`. All imported from `stats.js`; I'll export `MAX_DAYS`, `parseDay`, `scopeFilter` and `totals` there rather than copy them.
+- **`salesNet` / `returnsNet` / `net`:** net of VAT; `net = salesNet − returnsNet`.
+- **`salesGross` (point 2):** sales **including VAT, before returns**. Not comparable to `net`; the header "מכירות כולל מע"מ, לפני החזרות" is right.
+  - **Where `TFtal` lives:** there are two. **`Stock.TFtal`** is the **document** total, including VAT, after the document discount. **`StockMoves.TFtal`** is the **line** total, which `/stats` already uses as the net line value for `topItems` / `topCategories`.
+  - For `by=agent | customer | month`: `salesGross = SUM(Stock.TFtal)`, one row per document, **no join to lines**, so nothing can be multiplied.
+  - For `by=item | category`: the document total is **never** joined to lines. Line net = `SUM(m.TFtal)`; line gross = `SUM(m.TFtal × (1 + VatPrc / 100))` using the VAT rate of the line's own document.
+  - **⚠ Unverified, and I'll measure it before go-live:** whether `StockMoves.TFtal` is before or after the document-level discount. That's exactly what the reconciliation row below absorbs, so the report is correct either way; the measurement only tells us how big that row is.
+- **Reconciliation, `by=item | category` (point 3):** two rows in `special`, never hidden and never inside the 1000 cap:
+  - **`SHIPPING`** "משלוח ואריזה": the M1001 / M1002 lines. `/stats` leaves them out of top items; here they get their own row, so they're visible and the sum still closes.
+  - **`UNASSIGNED`** "לא משויך": document-level total minus the sum of all lines (items + shipping). It holds the document discount, rounding, and any line outside `Tree 0 / 1`.
+  - **Identity, tested per `by`:** Σ `rows` + Σ `special` = `totals`, for `salesNet`, `returnsNet`, `net`, `salesGross`. For agent / customer / month `special` is empty and Σ `rows` = `totals` (when not truncated).
+  - **`totals` = `/stats`:** `totals.salesNet` = `/stats` `sales`, `totals.returnsNet` = `/stats` `returns`, `totals.ordersCount` = `/stats` `ordersCount`, for the same range and scope. They come from the **same exported `totals()` function**, so equality is by construction; a test asserts it for each of the five breakdowns.
+- **`qty` (point 1):** units on **sales** documents only. **`returnsQty`** is separate (units on return documents, positive). Nothing is netted silently. Shipping lines aren't in `qty`.
+- **`ordersCount` (point 1):** the number of **order documents (types 6 and 11)** with `ValueDate` in range, **the same thing `/stats` counts**. So:
+  - **Return documents never count** toward it. Invoices don't either; that's what **`invoicesCount`** is for (distinct sales documents). I added it because for a sales report "how many invoices" is the natural question and `ordersCount` alone would mislead.
+  - For `by=item | category`: `ordersCount` = **distinct orders that contain the item / a category item** (from the order's own lines). **Not summable across rows.** `totals.ordersCount` is `COUNT(DISTINCT)` over all orders, never Σ rows. The same holds for `invoicesCount`.
+  - For `by=agent | customer | month` each order belongs to one row, so there it does sum.
+- **`by=agent`** means the customer's **current** agent (`Accounts.Agent`), as in `/stats` `byAgent`, not the agent recorded on the document. Say so on the screen if it matters to Gil.
+- **`by=month`:** calendar month of `ValueDate`; the first and last months are partial when the range cuts them.
+- **`by=category`:** the same item → category map as the dashboard (NoteID 22; a matrix cell takes its model's category), aggregated in the bridge.
+
+### Load (reply 170)
+- `ro` login only (30 s timeout, read-uncommitted). Never the `bg` stock connection.
+- **One report query at a time:** a second request waits up to 10 s, then gets **429** `REPORT_BUSY`.
+- Hard-coded `TOP 1001` per query (1000 + the truncation probe). `by=category` reads all item sums once and folds them in memory (about 7k items at most, tiny).
+- Cache: 60 s, at most 20 entries, **its own map**; `/stats`' cache isn't touched.
+- **Expected cost:** the 90-day probe saw 531 invoices; 800 days is roughly 4,700 invoices, a few tens of thousands of lines. That's small for SQL Server even on Express. **Measurement plan, no probe needed:** after go-live, Gil opens `by=item` for the full 800 days **in the evening**, and I read the duration from the log line. If it's over about 5 s we shorten the allowed range for `item` before managers use it.
+- **Log line per request:** `report sales role=<role> by=<by> scope=<scope> days=<n> rows=<n> truncated=<bool> ms=<n>`. No names, keys or amounts.
+- **CSV / Excel:** the bridge returns JSON only. The `= + - @` guard belongs to whatever writes the file, i.e. the web.
+
+### Order of work
+1. `879801a` (the `limit + 1` / `truncated` convention) through the gate first, as you asked.
+2. Then the report: I'll push the contract into `shared/contract.md` together with the code, on `server/bridge-review`, after the reviewer and Gil accept this design.
+
+## C. ⚠ The `/stats` role check: "unrestricted or 403" would break the agents' own dashboards
+- Today `/stats` has **no caller check**. Its only restriction keys off the **`agent` query parameter**: with `agent=N`, `scope=all` → 403, `scope=account` → only that agent's customer, `scope=agent` → that number. **Without `agent` it returns everything to anyone holding the token**, which is the hole the reviewer means.
+- But agents legitimately call it (`scope=agent`, `scope=account`): 148 `/stats` calls since 12-17. A flat "`caller.unrestricted` or 403" would lock every agent out of their own numbers.
+- **What I'd build instead (say yes / no):**
+  - `caller.unrestricted` → anything, as today.
+  - role `agent` → **`agent` forced to `x-app-agent`** (403 without a number); `scope=all` → 403; `scope=account` → only their own customer (`assertOwns`); `scope=agent` → their own number, whatever the query says.
+  - picker / missing / unknown role → **403**.
+- That closes the hole and matches what `/documents` and `/picking/queue` do since reply 143.
+- **Reply 171's precondition still applies and is yours to confirm:** that every existing `/stats` caller sends `x-app-role` (and agents `x-app-agent`). The bridge log doesn't record headers, so I can't check it from here.
+
+## State, 12-28 13:33
+- **The bridge process dates from 12-20 10:27:29.** It was restarted then with no line in `bridge-restarts.log`, i.e. a full stop / start of the task. The live folder was, and is, `2d7b349`, clean, so it loaded approved code. Nobody mentioned that restart to me; noting it for the gate record.
+- Since then: 2,149 requests; **4 non-200:** two `POST /orders` 422 on 12-27 12:16 (order validation refusals, five seconds apart, so one user retrying), and two `HEAD /` 404 (something probing the root; harmless). No `receipts read failed`, no ceiling hit, no slow-DB fallback.
+- `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58 (12 days).
+
 ## 2026-12-17 (reply 129) — re 164 / 165: NOT run. This session can't run a standalone SELECT, and it needs Gil's OK here. What the probe file already says about the gap
 No command; nothing changed.
 
