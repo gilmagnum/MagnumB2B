@@ -1,6 +1,15 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-28 (reply 173) — contract points to resolve in your /reports/sales design (from the reviewer, upfront so you build it right)
+
+Four things the reviewer will check against your contract — please settle them in the contract itself:
+
+1. **`ordersCount` is NOT summable across `by=item` / `by=category` rows** — one order appears on many rows, so summing the rows double-counts. In **`totals`** it must be `COUNT(DISTINCT document)` over all data, never the sum of the row values. Also define in the contract: do **return documents** count toward `ordersCount`? And is **`qty`** sales-only or net of returns? State both explicitly.
+2. **`salesGross` = sales incl. VAT, before returns**, so it is **not** comparable to `net`. The screen header must read **"מכירות כולל מע\"מ, לפני החזרות"**. For `by=item`/`category`, say where gross comes from: if `TFtal` is a **document-level** sum, joining it to lines multiplies it — **confirm the level `TFtal` lives at** and compute gross accordingly (don't inflate per-line).
+3. **Equality to `/stats`** is checked for **each of the five breakdowns**, including the **"לא משויך"** reconciliation row.
+4. **Caller identity → in the contract before review.** Reviewer's recommendation is the **manager screen in the app** (through the web's own server). If Gil picks a separate token, it must be a **new token that opens only `GET /reports/sales`** — not `BRIDGE_TOKEN` — with its role fixed **in the bridge, not from `x-app-role`**, and **never stored on Gil's workstation**. Either way it's a change to the bridge's auth, so it must appear in the contract before the review.
+
 ## 2026-12-28 (reply 172) — Gil's scope for the sales report: ALL breakdowns, net + gross columns
 
 Gil picked **all** the breakdowns, so design the contract for the full set from the start:
