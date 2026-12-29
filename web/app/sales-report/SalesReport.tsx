@@ -62,15 +62,21 @@ export default function SalesReport() {
 
   const range = useMemo(() => rangeFor(preset, custom), [preset, custom]);
 
-  const load = useCallback(async (q: { from: string; to: string; by: ReportBy; central: boolean }) => {
+  // The exact query behind the currently-displayed report, so "רענן" re-sends THAT (not the
+  // live controls, which can change in custom mode before the user clicks refresh).
+  const lastQ = useRef<{ from: string; to: string; by: ReportBy; central: boolean } | null>(null);
+
+  const load = useCallback(async (q: { from: string; to: string; by: ReportBy; central: boolean; fresh?: boolean }) => {
     const id = ++reqSeq.current;
     setLoading(true); setErr("");
     try {
       const r = await bridge.reportSales({
         from: q.from, to: q.to, by: q.by, scope: "all",
         central: q.by === "customer" ? q.central : undefined,
+        fresh: q.fresh,
       });
       if (id !== reqSeq.current) return; // a newer request superseded this one
+      lastQ.current = { from: q.from, to: q.to, by: q.by, central: q.central };
       setData(r);
     } catch (e) {
       if (id !== reqSeq.current) return;
@@ -102,9 +108,15 @@ export default function SalesReport() {
     void load({ from: custom.from, to: custom.to, by, central });
   };
 
-  // A /stats mismatch (or rows not summing to totals) means the figures are untrustworthy:
-  // show a prominent warning and block export. null = the check wasn't applicable.
+  // A totals mismatch (or rows not summing to totals) means the figures may be untrustworthy:
+  // block export and offer a fresh re-read. Most often it is benign — a document was written
+  // between the bridge's two sequential, un-snapshotted queries (both ranges include today),
+  // and the result was cached for 60s — so refresh (fresh=1) usually clears it. null = N/A.
   const statsMismatch = data?.checks?.totalsMatchStats === false || data?.checks?.rowsSumToTotals === false;
+
+  const refresh = useCallback(() => {
+    if (lastQ.current) void load({ ...lastQ.current, fresh: true });
+  }, [load]);
 
   const exportCsv = useCallback(() => {
     if (!data || loading || statsMismatch) return;
@@ -183,9 +195,11 @@ export default function SalesReport() {
       {data && !loading && (
         <>
           {statsMismatch && (
-            <p className="chip chip-danger" style={{ display: "block", padding: 12, marginBottom: 10, fontWeight: 700 }}>
-              ⚠ הנתונים אינם תואמים את /stats — ייתכן שהסכומים שגויים. הדוח מוצג לעיון בלבד, הייצוא חסום. דווח למנהל המערכת.
-            </p>
+            <div className="chip chip-danger" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: 12, marginBottom: 10, fontWeight: 700 }}>
+              <span>⚠ ייתכן שנרשם מסמך בזמן הטעינה — רעננו. אם זה חוזר, דווחו. (הייצוא חסום עד שהמספרים יתאמו.)</span>
+              <button onClick={refresh} disabled={loading} className="btn btn-sm"
+                style={{ background: "#fff", color: "var(--brand)", border: "1px solid var(--brand)" }}>רענן</button>
+            </div>
           )}
           {data.truncated && (
             <p className="chip chip-warn" style={{ display: "block", padding: 10, marginBottom: 10 }}>
