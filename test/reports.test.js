@@ -1,0 +1,162 @@
+// node --test test/reports.test.js  (pure, no database)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseReportParams, mergeItemRows, foldCategories, buildReport, budget, BYS, ROW_LIMIT } from '../bridge/reports.js';
+
+const q = (s) => new URLSearchParams(s);
+const bad = (s, why) => assert.throws(() => parseReportParams(q(s)), (e) => e.status === 400, why ?? s);
+const BASE = 'from=2026-01-01&to=2026-03-31';
+
+test('params: closed lists; unknown, repeated or misplaced parameters are a 400', () => {
+  for (const by of BYS) assert.equal(parseReportParams(q(`${BASE}&by=${by}`)).by, by);
+  const p = parseReportParams(q(`${BASE}&by=customer&scope=agent&agent=7&central=1`));
+  assert.deepEqual(p.scope, { scope: 'agent', account: undefined, agent: 7 });
+  assert.equal(p.central, true);
+  assert.deepEqual(parseReportParams(q(`${BASE}&by=item&scope=account&account=10`)).scope, { scope: 'account', account: '10', agent: undefined });
+
+  bad(`${BASE}`, 'by missing');
+  bad(`${BASE}&by=warehouse`);
+  bad(`${BASE}&by=item&scope=everyone`);
+  bad(`${BASE}&by=item&sort=name`, 'unknown parameter');
+  bad(`${BASE}&by=item&by=agent`, 'repeated parameter');
+  bad(`${BASE}&by=item&from=2026-02-01`, 'repeated from');
+  bad(`${BASE}&by=item&agent=7`, 'agent without scope=agent');
+  bad(`${BASE}&by=item&scope=agent`, 'scope=agent without agent');
+  bad(`${BASE}&by=item&scope=agent&agent=0`);
+  bad(`${BASE}&by=item&scope=agent&agent=7 OR 1=1`);
+  bad(`${BASE}&by=item&account=10`, 'account without scope=account');
+  bad(`${BASE}&by=item&scope=account`, 'scope=account without account');
+  bad(`${BASE}&by=item&scope=account&account=10&agent=7`);
+  bad(`${BASE}&by=item&central=1`, 'central only with by=customer');
+  bad(`${BASE}&by=customer&central=yes`);
+  bad('from=2026-03-31&to=2026-01-01&by=item', 'to before from');
+  bad('from=2023-01-01&to=2026-01-01&by=item', 'over MAX_DAYS');
+  bad('from=1.1.2026&to=2026-01-01&by=item');
+});
+
+const row = (key, salesNet, extra = {}) => ({
+  key, name: `n${key}`, salesNet, returnsNet: 0, salesGross: salesNet * 1.18, qty: 1, returnsQty: 0, ordersCount: 0, invoicesCount: 1, ...extra,
+});
+const sumOf = (list, f) => list.reduce((a, r) => a + r[f], 0);
+
+test('header level: fixed sort with key tie-break; rows with no sales stay; Σ rows = totals', () => {
+  const rows = [row('b', 100), row('a', 100), row('c', 300), row('d', 0, { returnsNet: 40, salesGross: 0, invoicesCount: 0, ordersCount: 2 })];
+  const header = { salesNet: 500, returnsNet: 40, salesGross: 590, qty: 4, returnsQty: 0, ordersCount: 2, invoicesCount: 3 };
+  const r = buildReport({ by: 'customer', rows, header, stats: { sales: 500, returns: 40, ordersCount: 2 } });
+  assert.deepEqual(r.rows.map((x) => x.key), ['c', 'a', 'b', 'd']);
+  assert.equal(r.rows[3].net, -40); // returns only, no sales: still a row
+  assert.equal(r.truncated, false);
+  assert.deepEqual(r.special, []);
+  assert.deepEqual(r.checks, { totalsMatchStats: true, rowsSumToTotals: true });
+  for (const f of ['salesNet', 'returnsNet', 'net', 'salesGross']) assert.ok(Math.abs(sumOf(r.rows, f) - r.totals[f]) < 0.01, f);
+  assert.equal(sumOf(r.rows, 'ordersCount'), r.totals.ordersCount);
+  assert.equal(r.reconciliation, undefined);
+});
+
+test('month: sorted by key ascending', () => {
+  const rows = [row('2026-03', 5), row('2026-01', 9), row('2026-02', 1)];
+  const header = { salesNet: 15, returnsNet: 0, salesGross: 17.7, qty: 3, returnsQty: 0, ordersCount: 0, invoicesCount: 3 };
+  const r = buildReport({ by: 'month', rows, header, stats: { sales: 15, returns: 0, ordersCount: 0 } });
+  assert.deepEqual(r.rows.map((x) => x.key), ['2026-01', '2026-02', '2026-03']);
+});
+
+test('totals are over all data, not the returned rows; the identity is not claimed when truncated', () => {
+  const rows = Array.from({ length: 5 }, (_, i) => row(`k${i}`, 10 * (i + 1)));
+  const header = { salesNet: 150, returnsNet: 0, salesGross: 177, qty: 5, returnsQty: 0, ordersCount: 0, invoicesCount: 5 };
+  const r = buildReport({ by: 'agent', rows, header, stats: { sales: 150, returns: 0, ordersCount: 0 }, limit: 3 });
+  assert.equal(r.rows.length, 3);
+  assert.equal(r.truncated, true);
+  assert.equal(r.totals.salesNet, 150);
+  assert.equal(r.checks.rowsSumToTotals, null);
+  assert.equal(ROW_LIMIT, 1000);
+});
+
+test('a mismatch with /stats is reported, never papered over', () => {
+  const header = { salesNet: 100, returnsNet: 0, salesGross: 118, qty: 1, returnsQty: 0, ordersCount: 3, invoicesCount: 1 };
+  const ok = { by: 'agent', rows: [row('1', 100)], header };
+  assert.equal(buildReport({ ...ok, stats: { sales: 100, returns: 0, ordersCount: 3 } }).checks.totalsMatchStats, true);
+  assert.equal(buildReport({ ...ok, stats: { sales: 100.5, returns: 0, ordersCount: 3 } }).checks.totalsMatchStats, false);
+  assert.equal(buildReport({ ...ok, stats: { sales: 100, returns: 0, ordersCount: 4 } }).checks.totalsMatchStats, false);
+});
+
+test('line level: SHIPPING + UNASSIGNED close the sum over ALL rows; the discount check is independent', () => {
+  // documents: lines 900 (items) + 50 (shipping) = 950, 10% document discount -> header 855 net
+  const rows = [row('A', 600), row('B', 300)];
+  const header = { salesNet: 855, returnsNet: 0, salesGross: 855 * 1.18, qty: 2, returnsQty: 0, ordersCount: 4, invoicesCount: 2 };
+  const stats = { sales: 855, returns: 0, ordersCount: 4 };
+  const shipping = { salesNet: 50, returnsNet: 0, salesGross: 59 };
+  const r = buildReport({ by: 'item', rows, header, stats, shipping, discount: 95 });
+  const [ship, un] = r.special;
+  assert.equal(ship.key, 'SHIPPING');
+  assert.equal(un.key, 'UNASSIGNED');
+  assert.equal(un.salesNet, -95);
+  for (const f of ['salesNet', 'returnsNet', 'net', 'salesGross']) {
+    assert.ok(Math.abs(sumOf(r.rows, f) + sumOf(r.special, f) - r.totals[f]) < 0.02, f);
+  }
+  // the whole of UNASSIGNED is the expected discount -> nothing unexplained
+  assert.deepEqual(r.reconciliation, { unassignedPct: -11.11, expectedDiscountPct: -11.11, unexplainedPct: 0, warn: false });
+  assert.equal(r.checks.rowsSumToTotals, null);
+
+  // a line query that lost 100 of sales: the sum still closes, but the independent check flags it
+  const broken = buildReport({ by: 'item', rows: [row('A', 500), row('B', 300)], header, stats, shipping, discount: 95 });
+  assert.equal(broken.special[1].salesNet, 5);
+  assert.equal(broken.reconciliation.unexplainedPct, 11.7);
+  assert.equal(broken.reconciliation.warn, true);
+
+  // truncated: special is still computed over all rows, so rows + special no longer equal totals
+  const cut = buildReport({ by: 'item', rows, header, stats, shipping, discount: 95, limit: 1 });
+  assert.equal(cut.truncated, true);
+  assert.equal(cut.special[1].salesNet, -95);
+  assert.equal(cut.rows.length, 1);
+});
+
+test('an internal ceiling marks the report truncated', () => {
+  const header = { salesNet: 10, returnsNet: 0, salesGross: 11.8, qty: 1, returnsQty: 0, ordersCount: 0, invoicesCount: 1 };
+  const r = buildReport({ by: 'item', rows: [row('A', 10)], header, stats: { sales: 10, returns: 0, ordersCount: 0 }, shipping: undefined, capped: true });
+  assert.equal(r.truncated, true);
+});
+
+test('items: an item that was only ordered, or only returned, still gets a row', () => {
+  const lines = [
+    { k: 'A ', name: 'פריט א', salesNet: 100, returnsNet: 0, salesGross: 118, qty: 5, returnsQty: 0, invoicesCount: 2 },
+    { k: 'R', name: 'פריט ר', salesNet: 0, returnsNet: 30, salesGross: 0, qty: 0, returnsQty: 2, invoicesCount: 0 },
+  ];
+  const orders = [{ k: 'A', name: 'פריט א', ordersCount: 3 }, { k: 'O', name: 'פריט ו', ordersCount: 1 }];
+  const rows = mergeItemRows(lines, orders);
+  assert.deepEqual(rows.map((r) => [r.key, r.salesNet, r.returnsNet, r.ordersCount, r.invoicesCount]),
+    [['A', 100, 0, 3, 2], ['R', 0, 30, 0, 0], ['O', 0, 0, 1, 0]]);
+});
+
+test('categories: money sums from items; document counts are distinct documents, not Σ items', () => {
+  const items = mergeItemRows(
+    [
+      { k: 'A', name: 'a', salesNet: 100, returnsNet: 0, salesGross: 118, qty: 5, returnsQty: 0, invoicesCount: 1 },
+      { k: 'B', name: 'b', salesNet: 50, returnsNet: 10, salesGross: 59, qty: 2, returnsQty: 1, invoicesCount: 1 },
+      { k: 'X', name: 'x', salesNet: 7, returnsNet: 0, salesGross: 8.26, qty: 1, returnsQty: 0, invoicesCount: 1 },
+    ],
+    [{ k: 'A', name: 'a', ordersCount: 1 }, { k: 'B', name: 'b', ordersCount: 1 }],
+  );
+  const cats = new Map([['A', 'מגבות'], ['B', 'מגבות']]);
+  // invoice 1 holds both A and B (one invoice for the category, not two); order 9 holds both too
+  const pairs = [
+    { doc: 1, isOrder: 0, k: 'A' }, { doc: 1, isOrder: 0, k: 'B' }, { doc: 2, isOrder: 0, k: 'X' },
+    { doc: 9, isOrder: 1, k: 'A' }, { doc: 9, isOrder: 1, k: 'B' },
+  ];
+  const out = foldCategories(items, pairs, cats);
+  const towels = out.find((c) => c.key === 'מגבות');
+  assert.deepEqual([towels.salesNet, towels.returnsNet, towels.qty, towels.returnsQty, towels.ordersCount, towels.invoicesCount], [150, 10, 7, 1, 1, 1]);
+  const none = out.find((c) => c.key === 'ללא קטגוריה');
+  assert.deepEqual([none.salesNet, none.ordersCount, none.invoicesCount], [7, 0, 1]);
+});
+
+test('time budget: no further query starts once the report is over it', async () => {
+  let t = 0;
+  const step = budget(1000, () => t);
+  assert.equal(await step(async () => 'a'), 'a');
+  t = 1000;
+  assert.equal(await step(async () => 'b'), 'b');
+  t = 1001;
+  let ran = false;
+  await assert.rejects(step(async () => { ran = true; }), (e) => e.status === 503 && e.code === 'REPORT_TIMEOUT');
+  assert.equal(ran, false);
+});

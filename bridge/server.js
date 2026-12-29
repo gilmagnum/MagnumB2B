@@ -13,6 +13,7 @@ import { syncCatalog, lastSyncedAt, syncStock } from './sync.js';
 import { finishPicking, approveSurplus, PickingError } from './picking.js';
 import { startEventPoller } from './events.js';
 import { getBalance, getStats, StatsError } from './stats.js';
+import { getSalesReport } from './reports.js';
 
 const TOKEN = process.env.BRIDGE_TOKEN;
 const HOST = process.env.BRIDGE_HOST || '127.0.0.1';
@@ -259,8 +260,9 @@ const routes = [
     const envelope = query.get('envelope') === '1';
     const page = await read.getDocuments({ ...filter, status, limit, offset, withTruncated: true });
     const orders = page.rows;
-    const out = (rows, receiptsTruncated = false) => (
-      envelope ? { rows, truncated: { orders: page.truncated, receipts: receiptsTruncated } } : rows);
+    // receiptsFailed: the receipts read failed, so rows hold orders only ("nothing cut" != "read failed").
+    const out = (rows, receiptsTruncated = false, receiptsFailed = false) => (
+      envelope ? { rows, truncated: { orders: page.truncated, receipts: receiptsTruncated }, receiptsFailed } : rows);
     // Receipts and credits (replies 141 / 145): only here, never in the picking queue; not subject to
     // the order status filter; interleaved by ID. receipts=0 leaves them out. Money data, so only
     // managers (by the query's agent) and agents (their own number, forced above); pickers / unknown never.
@@ -277,7 +279,7 @@ const routes = [
       return out(read.mergeByIdDesc(orders, receipts.rows), receipts.truncated);
     } catch (e) {
       console.error(`receipts read failed: ${e.message}`);
-      return out(orders);
+      return out(orders, false, true);
     }
   }],
 
@@ -369,10 +371,12 @@ const routes = [
 
   // Dashboard aggregates. scope=account|agent|all, from/to YYYY-MM-DD, compare=1. agent=:id (agent user):
   // scope=all -> 403, scope=account -> 403 unless that agent's customer, scope=agent -> own id only.
-  ['GET', /^\/stats$/, async ({ query }) => {
+  // Caller (reply 175 C): unrestricted roles -> anything; role agent -> their own number, forced
+  // (so scope=all is refused and scope=account only for their own customer); anyone else -> 403.
+  ['GET', /^\/stats$/, async ({ query, caller }) => {
     const scope = query.get('scope') ?? 'all';
     const account = query.get('account')?.trim() || undefined;
-    const agent = Number(query.get('agent') || 0);
+    const agent = statsAgent(caller, query);
     if (agent) {
       if (scope === 'all') throw new HttpError(403, 'FORBIDDEN', 'סוכן אינו רשאי לראות את כל הנתונים');
       if (scope === 'account') {
@@ -384,6 +388,17 @@ const routes = [
       return await getStats({
         scope, account, agent, from: query.get('from'), to: query.get('to'), compare: query.get('compare') === '1', central: query.get('central') === '1',
       });
+    } catch (err) {
+      if (err instanceof StatsError) throw new HttpError(err.status, err.code, err.message);
+      throw err;
+    }
+  }],
+
+  // Sales report for the manager screen (replies 169-175): unrestricted roles only.
+  ['GET', /^\/reports\/sales$/, async ({ query, caller }) => {
+    if (!caller.unrestricted) throw new HttpError(403, 'FORBIDDEN', 'אין הרשאה');
+    try {
+      return await getSalesReport(query, { role: caller.role });
     } catch (err) {
       if (err instanceof StatsError) throw new HttpError(err.status, err.code, err.message);
       throw err;
@@ -485,6 +500,13 @@ function callerOf(req) {
 function listAgent(caller, query) {
   if (caller.role !== 'agent') return Number(query.get('agent') || 0);
   if (!caller.agent) throw new HttpError(403, 'FORBIDDEN', 'אין הרשאה');
+  return caller.agent;
+}
+// /stats: whose numbers the caller may see. Unrestricted -> the query's agent (0 = everyone);
+// agent -> always their own number; picker / missing / unknown role -> 403.
+function statsAgent(caller, query) {
+  if (caller.unrestricted) return Number(query.get('agent') || 0);
+  if (caller.role !== 'agent' || !caller.agent) throw new HttpError(403, 'FORBIDDEN', 'אין הרשאה');
   return caller.agent;
 }
 const FORBIDDEN_ACCOUNT = () => new HttpError(403, 'FORBIDDEN', 'הלקוח אינו משויך לסוכן');

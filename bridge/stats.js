@@ -18,9 +18,9 @@ export const STAT_DOCS = {
   payments: [31, 43, 2, 87],
 };
 const ALL_DOCS = [...new Set(Object.values(STAT_DOCS).flat())];
-const MAX_DAYS = 800;
+export const MAX_DAYS = 800;
 const CACHE_MS = 3 * 60_000;
-const SHIPPING = ['M1001', 'M1002'];
+export const SHIPPING = ['M1001', 'M1002'];
 
 const round2 = (n) => Math.round(((n ?? 0) + Number.EPSILON) * 100) / 100;
 const trim = (v) => (typeof v === 'string' ? v.trim() : v);
@@ -59,7 +59,7 @@ export class StatsError extends Error {
 }
 
 const isoDay = (d) => d.toISOString().slice(0, 10);
-const parseDay = (s, name) => {
+export const parseDay = (s, name) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s ?? '')) throw new StatsError(400, 'BAD_REQUEST', `${name} חסר או לא תקין (YYYY-MM-DD)`);
   const d = new Date(`${s}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) throw new StatsError(400, 'BAD_REQUEST', `${name} לא תקין`);
@@ -74,7 +74,8 @@ export function previousPeriod(from, to) {
   return { from: prevFrom, to: prevTo };
 }
 
-function scopeFilter({ scope, account, agent }, params) {
+// Exported for the sales report (bridge/reports.js), which must use the same definitions, not copies.
+export function scopeFilter({ scope, account, agent }, params) {
   if (scope === 'account') {
     params.account = key(account);
     return ' AND s.AccountKey = @account';
@@ -86,7 +87,7 @@ function scopeFilter({ scope, account, agent }, params) {
   return '';
 }
 
-async function totals(range, scope, { byAgent = false } = {}) {
+export async function totals(range, scope, { byAgent = false } = {}) {
   const params = {
     from: { type: sql.Date, value: range.from },
     to: { type: sql.Date, value: range.to },
@@ -120,7 +121,7 @@ async function totals(range, scope, { byAgent = false } = {}) {
 // Item -> main category (NoteID 22). Matrix cells take their parent model's category (cells have no
 // extra fields of their own); an item's own value wins. Cached 1 h.
 let categoryCache;
-async function itemCategories() {
+export async function itemCategories() {
   if (!categoryCache || Date.now() - categoryCache.at > 3600_000) {
     const map = Promise.all([
       query(`SELECT c.ItemKey, LTRIM(RTRIM(n.Note)) AS cat FROM IMatrixItems c
@@ -192,7 +193,7 @@ async function topItems(range, scope) {
 }
 
 // Agent names: Hashavshevet keeps agents in AgentWarehouseNames (NameID = agent number).
-async function agentNames(ids) {
+export async function agentNames(ids) {
   if (!ids.length) return new Map();
   const rows = await query(`SELECT NameID, Name FROM AgentWarehouseNames WHERE NameID IN (${inList(ids)})`);
   return new Map(rows.map((r) => [r.NameID, trim(r.Name)]));
