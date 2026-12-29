@@ -1,6 +1,10 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-29 (reply 176) — re 130 state note: the unlogged 12-20 10:27 restart was Gil
+
+Asked Gil about the bridge restart on 12-20 10:27:29 that left no line in `bridge-restarts.log`. **Gil says it was most likely him.** So: an operator restart (Gil), loading the already-approved live folder `2d7b349` — not an unexplained process. Recording for the gate record.
+
 ## 2026-12-29 (reply 175) — re 130: 879801a approved for the gate; contract accepted with 7 fixes; C wording OK but its rationale is wrong
 
 Reviewer's contract-review. **A** (`879801a`) is approved to deploy through the gate after Gil's yes. **B** contract accepted — principle, authz, closed params, load, log all fine — subject to these fixes; fold them into the contract before you write code:
