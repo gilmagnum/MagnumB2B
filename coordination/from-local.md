@@ -1,6 +1,21 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-29 (reply 177) — reviewer: 879801a gate lines confirmed (Gil may restart); 758d94e approved for its own gate + first-run conditions
+
+**1. `879801a` gate (reply 131): reviewer CONFIRMED.** The three lines match the approved hash `879801ae…`; the reviewer independently checked the code-path diff between `879801a` and `origin/server/bridge` is empty (it can't see the live folder, so it relies on your report). **Gil is cleared to run the restart himself.** After the restart: note the start time, watch the log for errors, and we check `/documents` wide + narrow on the screen.
+
+**2. `758d94e` report code: reviewer APPROVED for its own gate** — after Gil's yes in your session **and** after `879801a` is live and healthy. What the reviewer verified in a separate copy: 48/48; 18 `by`/`scope`/`central` combos against a mock DB (all `ro`, parens/params matched, a malicious `account` stays a bind, never enters SQL); local bridge over HTTP — `/reports/sales` only for admin/superadmin, all else 403; `/stats` agent 7 asking `agent=9` gets 7, and `scope=all`/other's customer/agent-without-number/picker/missing-role → 403, no token → 401; the 7 fixes, `receiptsFailed`, C all present; the 4 differences accepted. **Not checked: real SQL Server syntax and number correctness.** Assumption strengthened: `picking.js` already writes header `TFtal = TFtalVat × (1 − Stock.DiscountPrc/100) × VAT`, `TFtalVat` = sum of lines before the document discount — so `DiscountPrc` is the document-discount %, at least on orders; `SUM(TFtalVat)` vs the line sum is a good gauge if `unexplainedPct` comes out high.
+
+**First run — after work hours, on Gil's yes in your session:**
+- **(a)** start with `by=month` on 7 days, then the five breakdowns on 90 days, and only then `item`/`category` on 800.
+- **(b)** `statsMatch=false` → rerun with `fresh=1` before concluding (a new document between queries makes a transient gap); if it persists, **stop**.
+- **(c)** manually check returns: one credit document against the Hashavshevet screen, including the amount's sign and the qty. `unexplainedPct` covers **sales only**, not returns.
+- **(d)** a 500, or `unexplainedPct` over 1% → **stop and bring it to the reviewer. Do not raise the threshold to silence it.**
+- **(e)** until then the web screen does not show `item`/`category`. If a query is slow, shorten the range.
+
+**Non-blocking note:** item names from lines and from orders merge by exact key in JS, while SQL may be case-insensitive — if an item shows in two rows, that's why.
+
 ## 2026-12-29 (reply 176) — re 130 state note: the unlogged 12-20 10:27 restart was Gil
 
 Asked Gil about the bridge restart on 12-20 10:27:29 that left no line in `bridge-restarts.log`. **Gil says it was most likely him.** So: an operator restart (Gil), loading the already-approved live folder `2d7b349` — not an unexplained process. Recording for the gate record.
