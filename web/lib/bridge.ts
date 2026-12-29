@@ -149,6 +149,18 @@ export const bridge = {
     if (opts.central) p.set("central", "1"); // roll top customers up to their central account
     return call<Stats>(`/stats?${p.toString()}`);
   },
+  // Sales report (manager only; the proxy allows this path for admin/superadmin only).
+  // Full breakdowns on the same sales definition as /stats. See /shared/contract.md.
+  reportSales: (opts: ReportSalesQuery) => {
+    const p = new URLSearchParams();
+    p.set("from", opts.from); p.set("to", opts.to); p.set("by", opts.by);
+    if (opts.scope) p.set("scope", opts.scope);
+    if (opts.agent != null) p.set("agent", String(opts.agent));
+    if (opts.account) p.set("account", opts.account);
+    if (opts.central) p.set("central", "1"); // by=customer only: roll branches up to the central account
+    if (opts.fresh) p.set("fresh", "1");      // bypass the report's 60s cache (equality checks)
+    return call<SalesReport>(`/reports/sales?${p.toString()}`);
+  },
 };
 
 export type StatsQuery = {
@@ -177,4 +189,51 @@ export type Stats = StatMetrics & {
   pipeline?: Pipeline;
   openBalance?: number;
   previous?: StatMetrics;
+};
+
+// ---- Sales report (/reports/sales) ----------------------------------------
+export type ReportBy = "agent" | "customer" | "item" | "category" | "month";
+export type ReportSalesQuery = {
+  from: string;
+  to: string;
+  by: ReportBy;
+  scope?: "all" | "agent" | "account";
+  agent?: number | null;
+  account?: string;
+  central?: boolean; // by=customer only
+  fresh?: boolean;   // bypass the report cache (equality checks)
+};
+// salesNet/returnsNet/net are net of VAT; net = salesNet − returnsNet.
+// salesGross is sales INCLUDING VAT, BEFORE returns — not comparable to net.
+export type ReportRow = {
+  key: string; name: string;
+  salesNet: number; returnsNet: number; net: number; salesGross: number;
+  qty: number; returnsQty: number;
+  ordersCount: number; invoicesCount: number;
+};
+// Only present for by=item | category. SHIPPING = M1001/M1002 packing lines;
+// UNASSIGNED = document total minus the sum of lines (document discount, rounding, off-tree lines).
+export type ReportSpecialRow = {
+  key: "UNASSIGNED" | "SHIPPING"; name: string;
+  salesNet: number; returnsNet: number; net: number; salesGross: number;
+};
+export type ReportTotals = {
+  salesNet: number; returnsNet: number; net: number; salesGross: number;
+  qty: number; returnsQty: number; ordersCount: number; invoicesCount: number;
+};
+// Independent reconciliation health (item/category): percentages of sales only, never amounts.
+export type ReportReconciliation = {
+  unassignedPct: number; expectedDiscountPct: number; unexplainedPct: number; warn: boolean;
+};
+export type SalesReport = {
+  period: { from: string; to: string };
+  by: ReportBy;
+  scope: string;
+  rows: ReportRow[];
+  special?: ReportSpecialRow[];
+  totals: ReportTotals;
+  truncated: boolean;
+  rowLimit: number;
+  reconciliation?: ReportReconciliation;
+  checks?: { rowsSumToTotals: boolean | null; totalsMatchStats: boolean | null };
 };

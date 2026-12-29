@@ -44,6 +44,7 @@ export default function AppHeader({ role, name }: { role: Role; name: string }) 
         { href: "/catalog", label: "קטלוג", icon: "catalog" },
         { href: "/documents", label: "מסמכים", icon: "docs" },
         ...(managerOrAbove(role) ? [{ href: "/data", label: "נתונים", icon: "chart" }] : []),
+        ...(managerOrAbove(role) ? [{ href: "/sales-report", label: "דוח מכר", icon: "docs" }] : []),
         ...(canPick ? [{ href: "/picking", label: "ליקוט", icon: "picking" }] : []),
         ...(isSuper ? [{ href: "/admin", label: "ניהול", icon: "admin" }] : []),
         { href: "/settings", label: "הגדרות", icon: "user" },
