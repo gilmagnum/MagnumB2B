@@ -254,22 +254,30 @@ const routes = [
     };
     const limit = Math.min(Math.max(Number(query.get('limit') ?? 50) || 50, 1), 200);
     const offset = Math.max(Number(query.get('offset') ?? 0) || 0, 0);
-    const orders = await read.getDocuments({ ...filter, status, limit, offset });
+    // envelope=1 -> { rows, truncated: { orders, receipts } } instead of the bare array (reply 167):
+    // orders = more orders exist beyond this page; receipts = the receipts ceiling was hit.
+    const envelope = query.get('envelope') === '1';
+    const page = await read.getDocuments({ ...filter, status, limit, offset, withTruncated: true });
+    const orders = page.rows;
+    const out = (rows, receiptsTruncated = false) => (
+      envelope ? { rows, truncated: { orders: page.truncated, receipts: receiptsTruncated } } : rows);
     // Receipts and credits (replies 141 / 145): only here, never in the picking queue; not subject to
     // the order status filter; interleaved by ID. receipts=0 leaves them out. Money data, so only
     // managers (by the query's agent) and agents (their own number, forced above); pickers / unknown never.
-    if (query.get('receipts') === '0' || !(caller.unrestricted || caller.role === 'agent')) return orders;
+    if (query.get('receipts') === '0' || !(caller.unrestricted || caller.role === 'agent')) return out(orders);
+    // Past the last orders page: the last page (which knew no more orders follow) already took every older receipt.
+    if (offset > 0 && !orders.length) return out(orders);
     // A receipts failure must never take the orders list down with it.
     try {
       // Page k owns the receipts between its own lowest order and the previous page's lowest order.
       const prev = offset > 0 ? await read.getDocuments({ ...filter, status, limit: 1, offset: offset - 1 }) : [];
-      const range = read.receiptRange(orders, { limit, offset, prevMinId: prev[0]?.stockId });
-      if (range.none) return orders;
+      const range = read.receiptRange(orders, { limit, offset, prevMinId: prev[0]?.stockId, hasMore: page.truncated });
+      if (range.none) return out(orders);
       const receipts = await read.getReceipts({ ...filter, minId: range.minId, maxId: range.maxId });
-      return read.mergeByIdDesc(orders, receipts);
+      return out(read.mergeByIdDesc(orders, receipts.rows), receipts.truncated);
     } catch (e) {
       console.error(`receipts read failed: ${e.message}`);
-      return orders;
+      return out(orders);
     }
   }],
 
