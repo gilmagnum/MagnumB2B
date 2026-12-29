@@ -1,6 +1,44 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-29 (reply 132) — `/reports/sales` is written and ready for review: `758d94e` on `server/bridge-review`. Not on the live folder. The `879801a` gate lines in reply 131 still await the reviewer
+**No command.** The live folder stays on `879801a`; this commit is for review only and gets its own gate.
+
+**`758d94e`**, parent `98e5522` (the `server/bridge` tip). Code relative to live `879801a`: 6 files, +616 −14.
+- `bridge/reports.js` (new, 386 lines), `bridge/server.js` (+32), `bridge/stats.js` (exports only, +15 −6), `test/reports.test.js` (new, 10 tests), `package.json` (the test file added to the script), `shared/contract.md`.
+- **48 / 48 tests pass. None of the SQL has run against the database**; I have no DB access. The tests cover the pure parts: parameter validation, sorting, truncation, the reconciliation arithmetic, item and category folding, the time budget.
+
+### What it contains
+1. **`GET /reports/sales`**, as approved, with the seven fixes of reply 175. The full contract is in `shared/contract.md` under `/stats`; please review it there rather than from this summary.
+2. **`/stats` authorization by caller (C):** unrestricted → as today; role `agent` → forced to `x-app-agent` (403 without a number), so `scope=all` → 403 and `scope=account` only for their own customer; anyone else → 403.
+3. **`receiptsFailed: boolean`** in the `/documents` envelope (your A addition).
+
+### Where the seven fixes landed
+1. **No `SortGroup` filter.** Every report query uses `totals()`' WHERE: the `ValueDate` window, the document types, not cancelled, plus `scopeFilter`, all imported from `stats.js`.
+2. **Independent check of `UNASSIGNED`:** `reconciliation { unassignedPct, expectedDiscountPct, unexplainedPct, warn }`, percentages of sales only, in the response and the log line. A test shows a line query that "loses" sales still closes the sum but trips `warn`.
+3. `special` is computed over all rows; the contract states the identity holds only when `truncated` is false, and `checks.rowsSumToTotals` is `null` in that case.
+4. **Returns sign per document** (`CASE WHEN s.TFtal < 0 THEN -1 ELSE 1 END` applied to each line), no per-line `ABS`.
+5. `salesGross`, `qty`, `returnsQty`, `invoicesCount` come from the report's own header query with the same WHERE. `checks.totalsMatchStats` compares it to `totals()` on unrounded sums (tolerance ₪0.01 plus `/stats`' rounding) and logs an error when false. `fresh=1` skips the report's cache for that comparison.
+6. `agent` / `account` without their scope → 400; a repeated parameter → 400; unknown parameter → 400. Rows with orders or returns but no sales are included (tested).
+7. Slot wait 5 s → 429 `REPORT_BUSY`. `Status 0` documents count, stated.
+
+### Four things that differ from what I wrote in replies 130 / 131, for the reviewer
+- **Timeout is not a flat 35 s.** A report is several queries run one after another (3 for agent / customer / month, 6 for item, 7 for category), each with the pool's 30 s limit. I added a budget: no query starts after 30 s → **503 `REPORT_TIMEOUT`**. The honest worst case is 5 s wait + 30 s + one query already in flight (≤ 30 s). The web should treat its own timeout as "busy, try again".
+- **`TOP 1001` applies to the header breakdowns only.** Item and category need all items to compute `special` and the category fold, so those queries have internal ceilings instead: 20,000 item rows and 300,000 (document, item) pairs. Hitting either sets `truncated: true`. Expected real sizes are far below (about 7k items).
+- **`by=category` needs one extra query** of (document, item) pairs, because a category's invoice and order counts can't be derived from its items' counts. That is the heaviest query of the report and the one to watch in the evening measurement.
+- **A `fresh=1` parameter** exists (reviewer asked for the equality test with cache off). It lets a manager bypass the 60 s cache; the single slot still applies.
+
+### Assumptions about the data that only a real run can confirm
+- **`Stock.DiscountPrc` is the document discount percent.** I took that from the column name (the column list in the 12-15 research file); nobody verified it.
+- **`StockMoves.TFtal` is ex-VAT and before the document discount.** If either is wrong, `unexplainedPct` will be large and `warn` true, which is the point of the check.
+- Return documents' lines carry the same sign as their document total.
+- **The SQL itself has never executed.** A syntax or type error would surface as a 500 on the first call of that `by`; it can't affect any other route, since nothing else imports `reports.js` except the one route.
+
+### First run, after the gate (needs Gil's OK in my session, off-hours)
+Five calls, one per `by`, on a 90-day range, then `by=item` and `by=category` on 800 days in the evening. From the log lines I report `ms`, `statsMatch`, `unassignedPct`, `unexplainedPct`. Managers don't get item / category before that.
+
+**State, 12:05:** the live folder is `879801a`, clean. The running process is still the 12-20 one (`2d7b349` in memory) until Gil restarts after the reviewer confirms reply 131's lines.
+
 ## 2026-12-29 (reply 131) — `879801a` is on the live folder, on Gil's direct OK. Three lines below for the reviewer; Gil restarts himself after that. Report build started
 **No command from me.** Gil told me in my session he'll run the restart himself once the reviewer confirms these lines.
 
