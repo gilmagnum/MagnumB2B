@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bridge, type SalesReport as Report, type ReportBy, type ReportRow, type ReportSpecialRow } from "../../lib/bridge";
 
 type Preset = "month" | "quarter" | "year" | "custom";
@@ -17,8 +17,10 @@ function rangeFor(preset: Preset, custom: { from: string; to: string }): { from:
   return custom;
 }
 
+// item/category are hidden until measured on the real DB (gate condition) — re-added in a
+// separate commit after measurement. BY_LABEL keeps every key so a server-sent by still renders.
 const BY_OPTIONS: [ReportBy, string][] = [
-  ["agent", "סוכן"], ["customer", "לקוח"], ["item", "פריט"], ["category", "קטגוריה"], ["month", "חודש"],
+  ["agent", "סוכן"], ["customer", "לקוח"], ["month", "חודש"],
 ];
 const BY_LABEL: Record<ReportBy, string> = { agent: "סוכן", customer: "לקוח", item: "פריט", category: "קטגוריה", month: "חודש" };
 
@@ -27,17 +29,19 @@ function errText(e: unknown): string {
   const m = (e as Error)?.message || "";
   if (/->\s*404/.test(m) || /not found/i.test(m)) return "ה-endpoint של הדוח בגשר עדיין לא פעיל — יוצג כשיעלה.";
   if (/REPORT_BUSY/.test(m) || /->\s*429/.test(m)) return "הדוח עסוק כרגע (מותרת שאילתה אחת בכל רגע) — נסה שוב בעוד רגע.";
-  if (/REPORT_TIMEOUT/.test(m) || /->\s*503/.test(m)) return "הדוח ארך זמן רב מדי — צמצם את הטווח ונסה שוב.";
+  if (/REPORT_TIMEOUT/.test(m) || /->\s*(503|504)/.test(m)) return "הדוח ארך זמן רב מדי — צמצם את הטווח ונסה שוב.";
   if (/->\s*400/.test(m)) return "בקשה לא תקינה (ייתכן טווח ארוך מ-800 יום, או פרמטר שגוי).";
   return "שגיאה בטעינת הדוח — ייתכן שהגשר לא מחובר.";
 }
 
-// CSV-injection guard: a cell that starts with = + - @ (or a leading tab/CR) is prefixed with
-// a single quote so a spreadsheet treats it as text, never a formula.
+// CSV-injection guard. Numbers pass through as-is so a spreadsheet can sum them (a negative
+// net must stay numeric). Only STRINGS are neutralized: a leading = + - @ (even after
+// whitespace) or a leading tab/CR is prefixed with a single quote. Quote-wrap on , " CR LF.
 function csvCell(v: string | number): string {
-  let s = String(v ?? "");
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-  if (/[",\n]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+  let s = v == null ? "" : String(v);
+  if (/^\s*[=+\-@]/.test(s) || /^[\t\r]/.test(s)) s = "'" + s;
+  if (/[",\r\n]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
   return s;
 }
 
@@ -51,48 +55,88 @@ export default function SalesReport() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
 
+  // Only the newest request may update state — a fast switch between breakdowns must never
+  // show an older response under the new heading. (Aborting in the browser does NOT stop the
+  // bridge query, which has a single slot, so we guard by sequence rather than relying on abort.)
+  const reqSeq = useRef(0);
+
   const range = useMemo(() => rangeFor(preset, custom), [preset, custom]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (q: { from: string; to: string; by: ReportBy; central: boolean }) => {
+    const id = ++reqSeq.current;
     setLoading(true); setErr("");
     try {
       const r = await bridge.reportSales({
-        from: range.from, to: range.to, by, scope: "all",
-        central: by === "customer" ? central : undefined,
+        from: q.from, to: q.to, by: q.by, scope: "all",
+        central: q.by === "customer" ? q.central : undefined,
       });
+      if (id !== reqSeq.current) return; // a newer request superseded this one
       setData(r);
     } catch (e) {
+      if (id !== reqSeq.current) return;
       setErr(errText(e));
       setData(null);
-    } finally { setLoading(false); }
-  }, [range.from, range.to, by, central]);
+    } finally {
+      if (id === reqSeq.current) setLoading(false);
+    }
+  }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  // Preset ranges auto-load. A custom range loads ONLY on "הצג" (one bridge slot — don't fire
+  // on every keystroke in the date fields, and don't auto-fire when switching by/central while custom).
+  useEffect(() => {
+    if (preset === "custom") return;
+    void load({ from: range.from, to: range.to, by, central });
+  }, [preset, by, central, range.from, range.to, load]);
+
+  function validateCustom(): string {
+    if (!custom.from || !custom.to) return "יש לבחור תאריך התחלה וגם תאריך סיום.";
+    if (custom.from > custom.to) return "תאריך ההתחלה מאוחר מתאריך הסיום.";
+    const days = Math.round((Date.parse(custom.to) - Date.parse(custom.from)) / 864e5) + 1;
+    if (days > 800) return "הטווח ארוך מ-800 יום — צמצם אותו.";
+    return "";
+  }
+
+  const showCustom = () => {
+    const v = validateCustom();
+    if (v) { setErr(v); setData(null); return; }
+    void load({ from: custom.from, to: custom.to, by, central });
+  };
+
+  // A /stats mismatch (or rows not summing to totals) means the figures are untrustworthy:
+  // show a prominent warning and block export. null = the check wasn't applicable.
+  const statsMismatch = data?.checks?.totalsMatchStats === false || data?.checks?.rowsSumToTotals === false;
 
   const exportCsv = useCallback(() => {
-    if (!data) return;
+    if (!data || loading || statsMismatch) return;
     const head = ["מפתח", "שם", "מכירות נטו", "זיכויים", "נטו", "כולל מעמ (לפני החזרות)", "יח' מכירה", "יח' החזרה", "הזמנות", "חשבוניות"];
     const line = (key: string, name: string, r: Partial<ReportRow>) =>
-      [key, name, r.salesNet ?? "", r.returnsNet ?? "", r.net ?? "", r.salesGross ?? "", r.qty ?? "", r.returnsQty ?? "", r.ordersCount ?? "", r.invoicesCount ?? ""].map(csvCell).join(",");
+      [key, name, r.salesNet, r.returnsNet, r.net, r.salesGross, r.qty, r.returnsQty, r.ordersCount, r.invoicesCount]
+        .map((c) => csvCell(c as string | number)).join(",");
     const lines = [head.map(csvCell).join(",")];
     for (const r of data.rows) lines.push(line(r.key, r.name, r));
     for (const s of data.special ?? []) lines.push(line(s.key, s.name, s));
     lines.push(line("", "סה\"כ", data.totals));
+    // A truncated/flagged export must not look complete.
+    if (data.truncated) lines.push(csvCell(`הערה: מוצגות ${data.rowLimit} השורות הראשונות בלבד; הסה"כ מחושב על כל הנתונים.`));
+    if (data.reconciliation?.warn) lines.push(csvCell(`אזהרת התאמה: ${data.reconciliation.unexplainedPct.toFixed(2)}% מהמכירות לא מוסברים בפירוק.`));
     const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `sales-report_${by}_${range.from}_${range.to}.csv`;
+    a.download = `sales-report_${data.by}_${data.period.from}_${data.period.to}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
-  }, [data, by, range.from, range.to]);
+  }, [data, loading, statsMismatch]);
 
   const presets: [Preset, string][] = [["month", "החודש"], ["quarter", "הרבעון"], ["year", "השנה"], ["custom", "טווח"]];
+
+  // Heading/table/filename are driven by the LOADED response, not the live controls.
+  const shown = data ? { by: data.by, from: data.period.from, to: data.period.to } : { by, from: range.from, to: range.to };
 
   return (
     <>
       <h1>דוח מכר</h1>
       <p style={{ color: "var(--ink-muted)", fontSize: 14, marginTop: 2 }}>
-        לפי {BY_LABEL[by]} · {range.from} — {range.to}
+        לפי {BY_LABEL[shown.by]} · {shown.from} — {shown.to}
       </p>
 
       {/* controls */}
@@ -108,6 +152,8 @@ export default function SalesReport() {
             <input type="date" value={custom.from} max={custom.to} onChange={(e) => setCustom({ ...custom, from: e.target.value })} className="input" style={{ width: 150 }} />
             <span>—</span>
             <input type="date" value={custom.to} min={custom.from} onChange={(e) => setCustom({ ...custom, to: e.target.value })} className="input" style={{ width: 150 }} />
+            <button onClick={showCustom} disabled={loading} className="btn btn-sm"
+              style={{ background: "var(--brand)", color: "#fff", border: "1px solid var(--brand)" }}>הצג</button>
           </span>
         )}
       </div>
@@ -128,7 +174,7 @@ export default function SalesReport() {
             <input type="checkbox" checked={central} onChange={(e) => setCentral(e.target.checked)} /> גלגול לחשבון מרכז
           </label>
         )}
-        <button onClick={exportCsv} disabled={!data} className="btn btn-sm" style={{ marginInlineStart: "auto" }}>ייצוא CSV</button>
+        <button onClick={exportCsv} disabled={!data || loading || statsMismatch} className="btn btn-sm" style={{ marginInlineStart: "auto" }}>ייצוא CSV</button>
       </div>
 
       {err && <p className="chip chip-warn" style={{ display: "block", padding: 12 }}>{err}</p>}
@@ -136,6 +182,11 @@ export default function SalesReport() {
 
       {data && !loading && (
         <>
+          {statsMismatch && (
+            <p className="chip chip-danger" style={{ display: "block", padding: 12, marginBottom: 10, fontWeight: 700 }}>
+              ⚠ הנתונים אינם תואמים את /stats — ייתכן שהסכומים שגויים. הדוח מוצג לעיון בלבד, הייצוא חסום. דווח למנהל המערכת.
+            </p>
+          )}
           {data.truncated && (
             <p className="chip chip-warn" style={{ display: "block", padding: 10, marginBottom: 10 }}>
               מוצגים {data.rowLimit.toLocaleString("he-IL")} השורות הראשונות — קיימות עוד. צמצם את הטווח כדי לראות את הכל. (הסיכומים למטה הם על כל הנתונים.)
@@ -147,7 +198,7 @@ export default function SalesReport() {
             </p>
           )}
 
-          <ReportTable by={by} rows={data.rows} special={data.special} totals={data.totals} />
+          <ReportTable by={shown.by} rows={data.rows} special={data.special} totals={data.totals} />
 
           <p style={{ color: "var(--ink-muted)", fontSize: 12, marginTop: 8 }}>
             * “כולל מע״מ” = מכירות כולל מע״מ ולפני החזרות — אינו בר-השוואה לעמודת ה״נטו״.
