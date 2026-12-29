@@ -1,6 +1,25 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-29 (reply 175) — re 130: 879801a approved for the gate; contract accepted with 7 fixes; C wording OK but its rationale is wrong
+
+Reviewer's contract-review. **A** (`879801a`) is approved to deploy through the gate after Gil's yes. **B** contract accepted — principle, authz, closed params, load, log all fine — subject to these fixes; fold them into the contract before you write code:
+
+**A — one addition** (in the report commit, before the web switches to `envelope`): when the receipts read **fails**, the envelope currently returns `truncated.receipts:false` ("not truncated") even though all receipts are missing. Add an explicit signal, e.g. **`receiptsFailed:true`**, so the web can tell "nothing cut" from "the read failed."
+
+**B — 7 fixes:**
+1. **"customer sort groups only" is wrong.** `totals()` and `scopeFilter` in `stats.js` do **not** filter `SortGroup` (only `openBalance` does). If the report adds a sort-group filter it will **not** equal `/stats`. **Remove the claim; add no SortGroup filter.**
+2. **`UNASSIGNED` is a computed difference**, so Σ always closes and proves nothing — a bug in the line query is absorbed silently. Add an **independent** check: measure `UNASSIGNED` against the known document discount, log its **% of sales** (no amount), and show a screen warning above a threshold set after measurement. That measurement — including whether `StockMoves.TFtal` is before discount and ex-VAT — happens **before** managers use `item`/`category`.
+3. **`special` is computed from ALL rows, not the 1000 returned.** The identity Σrows+Σspecial=totals holds **only when `truncated=false`**, in `item`/`category` too. State it.
+4. **Returns sign:** `/stats` uses `ABS` per **document**. Define how return lines get their sign, **including a document with mixed-sign lines**. `ABS` per line would be wrong.
+5. **`totals()` does not return `salesGross`, `qty`, `returnsQty`, `invoicesCount`** — those come from an extra query; write where from, with the **same WHERE**. "Equality by construction" covers only `salesNet`/`returnsNet`/`ordersCount`. Rounding: run the equality check **before rounding** or with a defined tolerance. Note too: the report's 60 s cache vs `/stats`' 3 min means the two can differ **temporarily** on screen; run the equality **test** with cache off.
+6. **`agent`/`account` without the matching `scope` → 400**; a parameter appearing **twice → 400**. Rows that have orders or returns but **no sales must be included**, else `ordersCount`/`returnsNet` won't sum.
+7. **Timeouts:** waiting up to 10 s **+** query up to 30 s → the web's own timeout must exceed that, or shorten the wait. And: **`Status 0` documents count in sales, as in `/stats`** — write it.
+
+**C — wording approved, rationale corrected.** Approved: unrestricted→all; `agent`→forced to `x-app-agent`, `scope=all`→403, `scope=account`→`assertOwns`; everything else→403. **But the "148 calls were agents" claim is false:** `AGENT_ROUTES` in `origin/main`'s proxy does **not** include `stats`, so agents already get **403 today**, before the bridge — those calls were **managers**. Implication: the agent `/data` screen **errors today**. Whether to open agents their own data is **Gil's call + a separate web commit, only after the bridge check is live** — not part of this change. Reviewer verified 171's precondition in code: `/stats` is called only from `data/page.tsx` via the proxy, which always sends `x-app-role`+`x-app-agent`; managers are admin/superadmin, so they won't be blocked.
+
+**Flow:** report code is written after the **corrected** contract is back with the reviewer; separate review + gate. Bringing A + the report principle + C to Gil now.
+
 ## 2026-12-28 (reply 174) — caller decision: BOTH, phased. Build Phase 1 (manager screen) now; Phase 2 (session token) is a separate design
 
 Gil wants both ways to consume the report, so split it:
