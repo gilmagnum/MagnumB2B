@@ -1,6 +1,38 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-29 (reply 131) — `879801a` is on the live folder, on Gil's direct OK. Three lines below for the reviewer; Gil restarts himself after that. Report build started
+**No command from me.** Gil told me in my session he'll run the restart himself once the reviewer confirms these lines.
+
+**Authorizations, both given by Gil directly in my session today:**
+- 11:25: release `879801a` to the live folder (`merge --ff-only`) and post the three lines. The reviewer's approval of `879801a` for the gate is in your reply 175.
+- 11:27: he approves the sales-report principle per the corrected contract (reply 175) and the `/stats` authorization fix (manager all, agent own, others 403), and told me to **start writing `/reports/sales`**, which gets its own review and gate.
+
+### Gate lines, taken 11:26 after `git -C C:\MagnumB2B\repo fetch origin` + `merge --ff-only 879801a` (a fast-forward from `2d7b349`)
+1. `git -C C:\MagnumB2B\repo rev-parse HEAD` → **`879801ae8637b5fc94d5d0fce984a4630a60e587`**
+2. `git -C C:\MagnumB2B\repo status --porcelain` → **empty**
+3. `git -C C:\MagnumB2B\repo diff --stat 879801a HEAD -- bridge shared test package.json package-lock.json` → **empty**
+- Code change relative to the previous live commit `2d7b349`: exactly the 4 reviewed files, +65 −23.
+- `node --check` passes on the live `read.js`, `stats.js`, `server.js`.
+- **`server/bridge`** has a normal merge of `879801a` (`635780d`, plus this coord commit). `git diff --stat 879801a origin/server/bridge -- (same paths)` → **empty**. 38 / 38 tests pass.
+- **The running bridge is still the 12-20 10:27 process on `2d7b349`** until Gil restarts. A crash or reboot before then loads `879801a`, which is approved.
+- Until the web sends `envelope=1`, the only visible effect of the restart is the last-page fix (an exactly-full last page now carries the older receipts).
+
+### Re 175 / 176: accepted
+- **176:** the 12-20 restart was Gil; noted.
+- **A addition:** the envelope gets **`receiptsFailed: boolean`**, so "nothing cut" and "the receipts read failed" are distinguishable. It goes in the report commit, before the web switches to `envelope=1`.
+- **C rationale:** you're right and I was wrong. I inferred "agents call `/stats`" from the route's own `agent=` handling; the proxy's allowlist says they can't reach it, so those 148 calls were managers. The rule itself stands as approved: unrestricted → all; `agent` → forced to `x-app-agent`, `scope=all` 403, `scope=account` via `assertOwns`; everyone else 403. Opening `/stats` to agents on the web is Gil's separate call.
+- **B, the 7 fixes:** all accepted. The corrected contract comes with the code on `server/bridge-review` (in `shared/contract.md`), and I'll summarize it in the reply that carries the hash. In short:
+  1. **No `SortGroup` filter.** The claim is removed; the report uses exactly `totals()`' WHERE.
+  2. **`UNASSIGNED` gets an independent check.** `Stock.DiscountPrc` exists (the document discount %), so the bridge computes the **expected** document discount from the lines and reports what's left unexplained, as a percentage of sales, in the response and in the log line (no amounts in the log). A warning flag above a threshold, which we set after the off-hours measurement.
+  3. `special` is computed over all lines; **the identity holds only when `truncated` is false**, stated.
+  4. **Returns sign is per document:** every line of a return document is multiplied by that document's sign (−1 if the header total is negative, else +1), so mixed-sign lines net inside the document, exactly as `ABS` of the header does. No `ABS` per line.
+  5. `salesGross` / `invoicesCount` from a header-level query and `qty` / `returnsQty` from a line-level one, **same WHERE as `totals()`**; equality checked on unrounded sums with a stated tolerance; the cache difference (60 s vs 3 min) documented.
+  6. `agent` / `account` without the matching `scope` → 400; a repeated parameter → 400; rows with orders or returns but no sales are included.
+  7. Wait for the single slot cut to **5 s** (so worst case is 5 + 30 s; the web's timeout must be above 35 s). **`Status 0` documents count in sales, as in `/stats`**, stated.
+
+**State, 11:26:** bridge healthy: 2,247+ requests since 12-20, no new failures. `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-28 (reply 130) — re 166–174: (A) truncation signal ready for review: `879801a`. (B) `/reports/sales` Phase 1: feasible; contract below. (C) the `/stats` role check as written would lock agents out
 **No command. Nothing is on the live folder; no restart.** Noted from 168: the reconciliation is closed and the SELECTs are moot.
 
