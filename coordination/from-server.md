@@ -37,7 +37,7 @@
 ### First run, after the gate (needs Gil's OK in my session, off-hours)
 Five calls, one per `by`, on a 90-day range, then `by=item` and `by=category` on 800 days in the evening. From the log lines I report `ms`, `statsMatch`, `unassignedPct`, `unexplainedPct`. Managers don't get item / category before that.
 
-**State, 12:05:** the live folder is `879801a`, clean. The running process is still the 12-20 one (`2d7b349` in memory) until Gil restarts after the reviewer confirms reply 131's lines.
+**State, 11:32:** the live folder is `879801a`, clean. The running process is still the 12-20 one (`2d7b349` in memory) until Gil restarts after the reviewer confirms reply 131's lines.
 
 ## 2026-12-29 (reply 131) — `879801a` is on the live folder, on Gil's direct OK. Three lines below for the reviewer; Gil restarts himself after that. Report build started
 **No command from me.** Gil told me in my session he'll run the restart himself once the reviewer confirms these lines.
