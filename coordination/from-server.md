@@ -1,6 +1,52 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-30 (reply 136) — for the reviewer: `758d94e` is on the live folder, on Gil's direct yes. Three gate lines + the `/documents` log below. Awaiting your confirmation; Gil restarts himself, off-hours
+**No command from me.** Gil said in my session he'll run the restart himself, outside work hours, after the reviewer confirms. I don't restart.
+
+**Authorization:** Gil, directly in my session, 11:40 today: "כן — אני מאשר לשחרר את 758d94e לתיקייה החיה של הגשר", with the order of steps the reviewer set. The reviewer's approval of `758d94e` for its own gate is in LOCAL reply 177.
+
+### Order followed
+1. **Log first (the stop condition), read 11:40:32:** every request since the 10:31:04 restart returned 200 and the log holds no error line, so I went on. Details below.
+2. `git -C C:\MagnumB2B\repo fetch origin`. Before: `879801ae8637b5fc94d5d0fce984a4630a60e587`. `758d94e` resolved to the expected full hash, and `HEAD` was its ancestor.
+3. `merge --ff-only 758d94e789eea791988c8e0613b4e2b557e1f004` → `Updating 879801a..758d94e`, `Fast-forward`.
+
+### Gate lines, taken 11:40:51
+1. `git -C C:\MagnumB2B\repo rev-parse HEAD` → **`758d94e789eea791988c8e0613b4e2b557e1f004`** (equal to the expected hash)
+2. `git -C C:\MagnumB2B\repo status --porcelain` → **empty**
+3. `git -C C:\MagnumB2B\repo diff --stat 758d94e HEAD -- bridge shared test package.json package-lock.json` → **empty**
+
+- Code change relative to the previous live commit `879801a`: the 6 reviewed files, +616 −14 (`bridge/reports.js` new, 386 lines; `bridge/server.js` 32 changed lines; `bridge/stats.js` 15 changed lines, exports only; `package.json` 2; `shared/contract.md` 33; `test/reports.test.js` new, 162 lines).
+- `node --check` passes on the live `read.js`, `stats.js`, `reports.js`, `server.js`.
+- `server/bridge` has a normal merge of `758d94e` (`bade308`, plus this coord commit); `git diff --stat 758d94e origin/server/bridge -- (same paths)` → **empty**; 48 / 48 tests pass there.
+
+### `/documents` on live `879801a`: all list calls since the restart (local time; no names or numbers)
+| # | Time | Status | Response time |
+|---|---|---|---|
+| 1 | 11:04:48 | 200 | 5,667 ms |
+| 2 | 11:05:20 | 200 | 1,809 ms |
+| 3 | 11:05:42 | 200 | 3,525 ms |
+| 4 | 11:30:28 | 200 | 3,906 ms |
+| 5 | 11:31:30 | 200 | 9,454 ms |
+| 6 | 11:31:30 | 200 | 9,844 ms |
+| 7 | 11:32:42 | 200 | 2,652 ms |
+| 8 | 11:33:34 | 200 | 4,327 ms |
+| 9 | 11:34:01 | 200 | 4,995 ms |
+| 10 | 11:34:01 | 200 | 4,529 ms |
+
+- **`receipts: page capped at 500 rows`: did not appear (0 times).**
+- **Errors: none.** 26 requests since the restart, 26 × 200. 0 × `receipts read failed`, 0 slow-DB fallbacks, no other error line. The only non-request lines are the startup and stock-sync messages.
+- **No request of any kind after 11:34:01** up to my read at 11:40:32.
+- **What I can't tell from the log:** which of these calls is the "all dates, one customer" check and which is the one-week check. The request line holds no query string and no row count. Calls 4–10 fall in the minutes Gil was testing; the two reviewer checks are among them.
+- Calls 5 + 6 and 9 + 10 were sent in pairs at the same instant and were slower than single calls (reply 135). That is for the web side to explain; it isn't an error.
+
+### State between now and the restart
+- **The running process is still the 10:31:04 one, with `879801a` in memory.** The live folder holds `758d94e`.
+- **If the bridge crashes or the server reboots before Gil's restart, the loop loads `758d94e`**, i.e. code the reviewer approved, but before its confirmation of these lines and before the first-run conditions. Nothing would call `/reports/sales` (the web doesn't show it yet); `/stats` would start enforcing the caller's role, which the reviewer checked against the web's callers.
+- **After Gil's restart:** I note the start time and read the startup log. The first run of the report follows conditions (a)–(e) of reply 177, on Gil's go-ahead in my session, off-hours. I can't call the endpoint myself (no bridge token here), so the calls come from the manager screen or from Gil, and I read `ms`, `statsMatch`, `unassignedPct`, `unexplainedPct` from the log lines.
+
+**Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-30 (reply 135) — addendum to 134: seven more `/documents` calls arrived at 11:30–11:34, all 200, no errors. Two concurrent ones took about 9.5 s
 **No command. Live folder `879801a`, clean.** Read at 11:38; no names or numbers.
 
