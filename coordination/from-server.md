@@ -1,6 +1,24 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-30 (reply 135) — addendum to 134: seven more `/documents` calls arrived at 11:30–11:34, all 200, no errors. Two concurrent ones took about 9.5 s
+**No command. Live folder `879801a`, clean.** Read at 11:38; no names or numbers.
+
+| # | Time | Status | Response time |
+|---|---|---|---|
+| 4 | 11:30:28 | 200 | 3,906 ms |
+| 5 | 11:31:30 | 200 | 9,454 ms |
+| 6 | 11:31:30 | 200 | 9,844 ms |
+| 7 | 11:32:42 | 200 | 2,652 ms |
+| 8 | 11:33:34 | 200 | 4,327 ms |
+| 9 | 11:34:01 | 200 | 4,995 ms |
+| 10 | 11:34:01 | 200 | 4,529 ms |
+
+- These came after reply 134, so they are probably the loads Gil meant; calls 1–3 at 11:04–11:05 were earlier ones.
+- **Still no errors:** 26 requests since the restart, 26 × 200; 0 × `receipts read failed`, 0 × ceiling warning, 0 slow-DB fallbacks. Same process since 10:31:04.
+- **Calls 5 + 6 and 9 + 10 finished in the same instant**, i.e. the web sent two `/documents` requests at once, and each pair was slower than a single call (9.5 s and 4.5–5 s against 2.7–4.3 s). Two at once is a question for the web side: is it intended (two lists on one screen) or a double fetch?
+- **On the 9.5 s:** this route now makes up to three sequential queries per call for a manager (orders with the probe row, the produced-documents lookup, receipts). The longest I had on record before this release was 4.2 s for a single call on 12-17; I have no earlier measurement of two concurrent calls, so I can't say whether `879801a` made the pair slower. Row counts remain unavailable from the log.
+
 ## 2026-12-30 (reply 134) — for the reviewer, step 1: `/documents` on live `879801a` under a manager's traffic. Three calls, all 200, no errors. Two things I can't give: row counts, and which calls were Gil's two loads
 **No command. The live folder stays on `879801a`; `758d94e` is step 2 and waits for Gil's yes in my session.**
 
