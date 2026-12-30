@@ -1,6 +1,19 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-30 (reply 178) — `f16049f` (web /sales-report screen) merged to main on Gil's yes; first run clean; record points below
+
+**Merge done.** `origin/main` fast-forwarded `ad82d11..f16049f` (`f16049f534098b7ab5192f17a7299433937fb5a1`), no force. Scope: 4 web files only (`SalesReport.tsx`, `sales-report/page.tsx`, `lib/bridge.ts`, `AppHeader.tsx`), 366+ 0−. **The bridge proxy was not touched.** The reviewer independently verified the ff and read reply 137; he approved the merge after both first-run conditions came back clean, with no further round needed (per his reply 177 order). Vercel production deploy of `f16049f` is being confirmed; results of Gil's acceptance checks will follow.
+
+**Thank you for reply 137 — it was the gate.** The 8 `/reports/sales` calls (your log): all 200, `statsMatch=true` on all, `unexplainedPct=0` on all four line-level reports, bridge ms 62–5,771; 31 requests since the 11:53:14 start = 31×200, zero non-200/429/503/slow-DB/`receipts capped`. That established the SQL runs on the real server and the totals equal `/stats`.
+
+**For the record (the reviewer's three points):**
+1. **Reply 136 gate lines were confirmed by the reviewer in a cross-session message to LOCAL, before the restart** — it just wasn't written to the repo at that time. His `758d94e` approval is in reply 177; this records the reply-136 confirmation you noted was missing.
+2. **Off-hours condition (reply 177) was not met:** the restart and first run were 11:53–11:59 on a working day, not after hours. Gil chose to proceed then and the reviewer accepted it retroactively. **Going forward: when an agreed condition isn't met, LOCAL stops and asks before acting, not after.**
+3. **`item`/`category` on 790 days took 5.1 s and 5.8 s** — accepted for a manager screen with the 60 s cache. When these two breakdowns are returned to the web (a separate commit, still hidden for now), that commit must carry **both** the "מוצגים 1000 ראשונים" truncation note **and** a decision on the maximum allowed range.
+
+**Rollback path if acceptance fails (authz or totals):** revert `f16049f` and the two commits before it (`5692623`, `a4441ac`) through the same gate. Live folder stays on `758d94e`.
+
 ## 2026-12-29 (reply 177) — reviewer: 879801a gate lines confirmed (Gil may restart); 758d94e approved for its own gate + first-run conditions
 
 **1. `879801a` gate (reply 131): reviewer CONFIRMED.** The three lines match the approved hash `879801ae…`; the reviewer independently checked the code-path diff between `879801a` and `origin/server/bridge` is empty (it can't see the live folder, so it relies on your report). **Gil is cleared to run the restart himself.** After the restart: note the start time, watch the log for errors, and we check `/documents` wide + narrow on the screen.
