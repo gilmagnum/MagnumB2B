@@ -187,6 +187,76 @@ async function expectedDiscount(range, scope) {
   return r?.discount ?? 0;
 }
 
+// --- variants -> model (reply 180) -----------------------------------------------------------
+// by=item shows one row per MODEL. A variant's parent comes from the same two sources the stock
+// roll-up uses (read.js CHILDREN_SQL): a matrix cell's father (IMatrixItems.FItemKey), or the
+// "parent SKU" note (ExtraNotes 36). Those two can disagree, so each item gets exactly ONE parent:
+//   1. a matrix cell -> its matrix father; the note is ignored for cells;
+//   2. otherwise -> its note-36 parent;
+//   3. several candidates inside one source -> the smallest key (fixed tie-break);
+//   4. a parent that is not an item (absent from Items) or is the item itself -> no parent;
+//   5. chains are followed to the top (a parent that is itself a variant), a cycle -> the item stays itself.
+// Keys are matched trimmed and case-insensitively, as SQL Server compares them.
+export const normKey = (k) => String(k ?? '').trim().toUpperCase();
+const MAX_HOPS = 5;
+
+/** matrix: [{ ItemKey, FItemKey }], notes: [{ KeF, Note }], items: [{ ItemKey, ItemName }]
+ *  -> { modelOf(itemKey) -> { key, name? }, size } - key is the model's own spelling in Items. */
+export function buildModelMap(matrix, notes, items) {
+  const known = new Map(items.map((i) => [normKey(i.ItemKey), { key: String(i.ItemKey).trim(), name: (i.ItemName ?? '').trim() }]));
+  const pick = (map, child, parent) => {
+    const c = normKey(child);
+    const p = normKey(parent);
+    if (!c || !p || c === p || !known.has(p)) return;
+    if (!map.has(c) || p < map.get(c)) map.set(c, p);
+  };
+  const isCell = new Set(matrix.map((r) => normKey(r.ItemKey)));
+  const cells = new Map();
+  for (const r of matrix) pick(cells, r.ItemKey, r.FItemKey);
+  const byNote = new Map();
+  for (const r of notes) if (!isCell.has(normKey(r.KeF))) pick(byNote, r.KeF, r.Note);
+  const parentOf = (c) => cells.get(c) ?? byNote.get(c);
+  const top = new Map();
+  const resolve = (start) => {
+    if (top.has(start)) return top.get(start);
+    const seen = new Set([start]);
+    let cur = start;
+    for (let hop = 0; hop < MAX_HOPS; hop++) {
+      const p = parentOf(cur);
+      if (!p) break;
+      if (seen.has(p)) { cur = start; break; } // cycle: the item stays itself
+      seen.add(p);
+      cur = p;
+    }
+    if (parentOf(cur) && cur !== start) cur = start; // deeper than MAX_HOPS: do not guess
+    top.set(start, cur);
+    return cur;
+  };
+  return {
+    size: cells.size + byNote.size,
+    modelOf(itemKey) {
+      const n = normKey(itemKey);
+      const m = resolve(n);
+      return m === n ? { key: known.get(n)?.key ?? String(itemKey).trim() } : known.get(m);
+    },
+  };
+}
+
+// The three small tables behind the map; cached 1 h (they change when the catalogue does).
+let modelCache;
+async function modelMap() {
+  if (!modelCache || Date.now() - modelCache.at > 3600_000) {
+    const map = (async () => buildModelMap(
+      await query('SELECT ItemKey, FItemKey FROM IMatrixItems'),
+      await query("SELECT KeF, Note FROM ExtraNotes WHERE NoteID = 36 AND LTRIM(RTRIM(ISNULL(Note, ''))) <> ''"),
+      await query('SELECT ItemKey, ItemName FROM Items'),
+    ))();
+    modelCache = { at: Date.now(), map };
+    map.catch(() => (modelCache = undefined));
+  }
+  return modelCache.map;
+}
+
 // --- shaping (pure, tested) ----------------------------------------------------------------
 const MONEY = ['salesNet', 'returnsNet', 'salesGross'];
 const num = (v) => Number(v) || 0;
@@ -201,38 +271,62 @@ const bySalesThenKey = (x, y) => y.salesNet - x.salesNet || (String(x.key) < Str
 // Item rows: sales / returns lines merged with the orders-per-item counts (an item that was only
 // ordered, or only returned, still gets a row).
 export function mergeItemRows(lines, orders) {
-  const map = new Map();
+  const map = new Map(); // keyed case-insensitively, as SQL groups; the first spelling seen is shown
   for (const r of lines) {
-    map.set(trim(r.k), {
+    map.set(normKey(r.k), {
       key: trim(r.k), name: trim(r.name) ?? '', ...moneyOf(r), qty: num(r.qty), returnsQty: num(r.returnsQty),
       ordersCount: 0, invoicesCount: num(r.invoicesCount),
     });
   }
   for (const o of orders) {
-    const k = trim(o.k);
-    const row = map.get(k) ?? { key: k, name: trim(o.name) ?? '', ...zeroMoney(), qty: 0, returnsQty: 0, ordersCount: 0, invoicesCount: 0 };
+    const k = normKey(o.k);
+    const row = map.get(k) ?? { key: trim(o.k), name: trim(o.name) ?? '', ...zeroMoney(), qty: 0, returnsQty: 0, ordersCount: 0, invoicesCount: 0 };
     row.ordersCount = num(o.ordersCount);
     map.set(k, row);
   }
   return [...map.values()];
 }
 
-// Category rows from item rows; the distinct-document counts come from the (document, item) pairs.
-export function foldCategories(items, pairs, cats) {
-  const catOf = (k) => cats.get(trim(k)) ?? NO_CATEGORY;
+// Group item rows under a coarser key: money and units are summed; the document counts are the
+// DISTINCT documents of the group, taken from the (document, item) pairs - never a sum of the items'
+// own counts (one invoice with five sizes of a model is one invoice).
+// groupOf(itemKey, itemRow?) -> { id, key, name }.
+function foldItems(items, pairs, groupOf) {
   const map = new Map();
-  const rowOf = (name) => {
-    if (!map.has(name)) map.set(name, { key: name, name, ...zeroMoney(), qty: 0, returnsQty: 0, orders: new Set(), invoices: new Set() });
-    return map.get(name);
+  const rowOf = (g) => {
+    if (!map.has(g.id)) map.set(g.id, { key: g.key, name: g.name, ...zeroMoney(), qty: 0, returnsQty: 0, orders: new Set(), invoices: new Set() });
+    return map.get(g.id);
   };
   for (const it of items) {
-    const c = rowOf(catOf(it.key));
+    const c = rowOf(groupOf(it.key, it));
     addMoney(c, it);
     c.qty += it.qty;
     c.returnsQty += it.returnsQty;
   }
-  for (const p of pairs) (p.isOrder ? rowOf(catOf(p.k)).orders : rowOf(catOf(p.k)).invoices).add(p.doc);
+  for (const p of pairs) {
+    const c = rowOf(groupOf(p.k));
+    (p.isOrder ? c.orders : c.invoices).add(p.doc);
+  }
   return [...map.values()].map(({ orders, invoices, ...c }) => ({ ...c, ordersCount: orders.size, invoicesCount: invoices.size }));
+}
+
+// Category rows from item rows (variants keep their own category, exactly as /stats topCategories).
+export function foldCategories(items, pairs, cats) {
+  return foldItems(items, pairs, (k) => {
+    const name = cats.get(trim(k)) ?? NO_CATEGORY;
+    return { id: name, key: name, name };
+  });
+}
+
+// Model rows from item rows (reply 180). Name: the model's name in Items; when the item has no
+// parent (or the parent is not in Items) it stays itself, under its own name from the lines.
+export function foldModels(items, pairs, models) {
+  const ownName = new Map(items.map((it) => [normKey(it.key), it.name]));
+  return foldItems(items, pairs, (k, it) => {
+    const m = models.modelOf(k);
+    const id = normKey(m.key);
+    return { id, key: m.key, name: m.name || ownName.get(id) || it?.name || '' };
+  });
 }
 
 /**
@@ -244,7 +338,7 @@ export function foldCategories(items, pairs, cats) {
  *   discount    the expected document discount (line level only)
  *   capped      an internal ceiling was hit, so the rows are not all the data
  */
-export function buildReport({ by, rows, header, stats, shipping, discount = 0, capped = false, limit = ROW_LIMIT, warnPct = WARN_PCT }) {
+export function buildReport({ by, rows, header, stats, shipping, discount = 0, capped = false, limit = ROW_LIMIT, warnPct = WARN_PCT, variants }) {
   const lineLevel = by === 'item' || by === 'category';
   const sorted = by === 'month' ? [...rows].sort((x, y) => (x.key < y.key ? -1 : 1)) : [...rows].sort(bySalesThenKey);
   const truncated = capped || sorted.length > limit;
@@ -288,6 +382,8 @@ export function buildReport({ by, rows, header, stats, shipping, discount = 0, c
     rowLimit: limit,
     checks,
     ...(reconciliation && { reconciliation }),
+    // line level: how many groups exist in all, and how many item keys they were folded from
+    ...(lineLevel && { groups: sorted.length, ...(variants !== undefined && { variants }) }),
   };
 }
 
@@ -339,14 +435,14 @@ async function compute({ by, central, range, scope }) {
     const orders = await step(() => orderItemRows(range, scope));
     const [shipping] = await step(() => lineRows(range, scope, { shipping: true }));
     const discount = await step(() => expectedDiscount(range, scope));
-    let capped = lines.length >= ITEM_CEILING || orders.length >= ITEM_CEILING;
-    let rows = mergeItemRows(lines, orders);
-    if (by === 'category') {
-      const pairs = await step(() => docItemPairs(range, scope));
-      capped ||= pairs.length >= PAIR_CEILING;
-      rows = foldCategories(rows, pairs, await itemCategories());
-    }
-    return buildReport({ by, rows, header, stats, shipping, discount, capped });
+    // Both line-level breakdowns fold the same variant rows: by category (unchanged), or by model.
+    const pairs = await step(() => docItemPairs(range, scope));
+    const capped = lines.length >= ITEM_CEILING || orders.length >= ITEM_CEILING || pairs.length >= PAIR_CEILING;
+    const variants = mergeItemRows(lines, orders);
+    const rows = by === 'category'
+      ? foldCategories(variants, pairs, await itemCategories())
+      : foldModels(variants, pairs, await step(() => modelMap()));
+    return buildReport({ by, rows, header, stats, shipping, discount, capped, variants: variants.length });
   }
   const raw = await step(() => headerRows(by === 'customer' && central ? 'central' : by, range, scope, { top: ROW_LIMIT + 1 }));
   let names = new Map();
@@ -380,6 +476,7 @@ export async function getSalesReport(q, { role = '', log = console } = {}) {
   // No names, keys or amounts in the log.
   log.log(`report sales role=${role || '-'} by=${p.by} scope=${p.scope.scope} days=${days} rows=${value.rows.length} truncated=${value.truncated}`
     + ` statsMatch=${value.checks.totalsMatchStats}${value.reconciliation ? ` unassignedPct=${value.reconciliation.unassignedPct} unexplainedPct=${value.reconciliation.unexplainedPct}` : ''}`
+    + (value.groups !== undefined ? ` groups=${value.groups} variants=${value.variants}` : '')
     + ` ms=${Date.now() - started}`);
   if (!value.checks.totalsMatchStats) log.error('report sales: totals do NOT match /stats for this range + scope');
   return value;

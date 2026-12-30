@@ -154,7 +154,7 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
   - **Caller:** the web app's own server for a logged-in manager, through the proxy. `x-app-role` admin / superadmin / system only; anything else (agent, picker, missing, unknown) → 403. Not on the proxy allowlist for agent / picker.
   - **Request:** `?from=YYYY-MM-DD&to=YYYY-MM-DD&by=agent|customer|item|category|month[&scope=all|agent|account][&agent=<n>][&account=<key>][&central=1][&fresh=1]`. `from` / `to` / `by` required; range ≤ 800 days. `agent` only with `scope=agent` (and required there), `account` only with `scope=account` (and required there), `central=1` only with `by=customer` (branches roll up to the central account, as in /stats). `fresh=1` skips the report's cache. **Any other parameter, a parameter given twice, or a bad value → 400.**
   - **Response:** `{ period:{from,to}, by, scope, rows:[Row], special:[Special], totals, truncated, rowLimit: 1000, checks:{ totalsMatchStats, rowsSumToTotals }, reconciliation? }`.
-    - `Row = { key, name, salesNet, returnsNet, net, salesGross, qty, returnsQty, ordersCount, invoicesCount }`. `key` / `name`: agent → number (0 = "ללא סוכן") / name; customer → accountKey / name; item → itemkey / name; category → the category name (missing → "ללא קטגוריה") twice; month → `YYYY-MM` twice.
+    - `Row = { key, name, salesNet, returnsNet, net, salesGross, qty, returnsQty, ordersCount, invoicesCount }`. `key` / `name`: agent → number (0 = "ללא סוכן") / name; customer → accountKey / name; item → the **model's** itemkey / name (variants are rolled up, see below); category → the category name (missing → "ללא קטגוריה") twice; month → `YYYY-MM` twice.
     - `totals` = the same fields without key / name, **always over all data**, never the sum of the returned rows.
     - Sort: `salesNet` descending, then `key` ascending. `by=month`: `key` ascending. At most 1000 rows; `truncated: true` when more exist.
     - **Rows with orders or returns but no sales are included.**
@@ -169,6 +169,14 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
       - **item / category: the number of distinct documents that contain the item / a category item — NOT summable across rows.** `totals.ordersCount` / `totals.invoicesCount` are COUNT(DISTINCT document) over all data.
     - `by=agent` = the customer's **current** agent (`Accounts.Agent`), as in /stats `byAgent`, not the agent on the document.
     - `by=month` = calendar month of `ValueDate`; the first and last months are partial when the range cuts them.
+    - **`by=item` = one row per MODEL (reply 180), always, in every scope (so the agent / customer drill-down too).** Each sold or ordered item key is mapped to exactly one model and the variants' rows are summed; `invoicesCount` / `ordersCount` are the DISTINCT documents holding any variant of the model (one invoice with five sizes = 1). The row shape is unchanged. Parent rule, one parent per item:
+      1. a matrix cell (`IMatrixItems`) → its matrix father; a "parent SKU" note on a cell is ignored;
+      2. any other item → its "parent SKU" note (ExtraNotes 36);
+      3. several candidates in one source → the smallest key;
+      4. a parent that is not in `Items`, or is the item itself → none: the item stays its own row under its own name;
+      5. chains are followed to the top (a model that itself has a parent), at most 5 levels; a cycle or a deeper chain → the item stays itself.
+      Keys match trimmed and case-insensitively. `name` = the model's `Items.ItemName`. The response also carries `groups` (models in all, before the 1000 cut) and `variants` (item keys they were folded from).
+    - **`by=category` is not affected**: it folds the same variant rows by each variant's own category, as /stats `topCategories` does. Its response carries `groups` (categories) and `variants` too.
   - **`special` (only `by=item|category`), each `{ key, name, salesNet, returnsNet, net, salesGross }`:**
     - `SHIPPING` "משלוח ואריזה": the M1001 / M1002 lines. `UNASSIGNED` "לא משויך": the document totals minus all lines (items + shipping) — the document discount, rounding, lines outside Tree 0 / 1.
     - **Both are computed over ALL rows, not the 1000 returned.** So Σ `rows` + Σ `special` = `totals` (salesNet, returnsNet, net, salesGross) **only when `truncated` is false**.

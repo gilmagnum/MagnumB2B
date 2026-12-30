@@ -1,7 +1,9 @@
 // node --test test/reports.test.js  (pure, no database)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReportParams, mergeItemRows, foldCategories, buildReport, budget, BYS, ROW_LIMIT } from '../bridge/reports.js';
+import {
+  parseReportParams, mergeItemRows, foldCategories, foldModels, buildModelMap, buildReport, budget, BYS, ROW_LIMIT,
+} from '../bridge/reports.js';
 
 const q = (s) => new URLSearchParams(s);
 const bad = (s, why) => assert.throws(() => parseReportParams(q(s)), (e) => e.status === 400, why ?? s);
@@ -159,4 +161,99 @@ test('time budget: no further query starts once the report is over it', async ()
   let ran = false;
   await assert.rejects(step(async () => { ran = true; }), (e) => e.status === 503 && e.code === 'REPORT_TIMEOUT');
   assert.equal(ran, false);
+});
+
+// --- variants -> model (reply 180) ---------------------------------------------------------------
+const ITEMS = ['M1', 'M1-S', 'M1-L', 'M2', 'N1', 'N1-RED', 'TOP', 'MID', 'LEAF', 'CA', 'CB', 'SOLO', 'TWO', 'PA', 'PB', 'ORPHAN']
+  .map((k) => ({ ItemKey: k, ItemName: `שם ${k}` }));
+const MODELS = buildModelMap(
+  [
+    { ItemKey: 'M1-S ', FItemKey: 'M1' }, { ItemKey: 'm1-l', FItemKey: 'M1' }, // matrix cells of M1 (padding / case differ)
+    { ItemKey: 'TWO', FItemKey: 'PB' }, { ItemKey: 'TWO', FItemKey: 'PA' }, // two matrix fathers -> the smallest key
+    { ItemKey: 'ORPHAN', FItemKey: 'GONE' }, // father is not an item
+    { ItemKey: 'LEAF', FItemKey: 'MID' },
+  ],
+  [
+    { KeF: 'N1-RED', Note: ' N1 ' }, // parent-SKU note
+    { KeF: 'M1-S', Note: 'M2' }, // a matrix cell that ALSO carries the note -> the note is ignored
+    { KeF: 'ORPHAN', Note: 'M2' }, // still a matrix cell -> the note is ignored, no parent
+    { KeF: 'MID', Note: 'TOP' }, // chain: LEAF -> MID -> TOP
+    { KeF: 'CA', Note: 'CB' }, { KeF: 'CB', Note: 'CA' }, // cycle
+    { KeF: 'SOLO', Note: 'SOLO' }, // points at itself
+  ],
+  ITEMS,
+);
+
+test('model map: exactly one parent per item; chains, cycles and missing parents are defined', () => {
+  const m = (k) => MODELS.modelOf(k).key;
+  assert.equal(m('M1-S'), 'M1');
+  assert.equal(m('M1-L'), 'M1'); // case-insensitive, as SQL compares
+  assert.equal(m('M1'), 'M1');
+  assert.equal(m('N1-RED'), 'N1');
+  assert.equal(m('TWO'), 'PA'); // deterministic tie-break
+  assert.equal(m('ORPHAN'), 'ORPHAN'); // parent absent from Items -> itself
+  assert.equal(m('LEAF'), 'TOP'); // followed to the top
+  assert.equal(m('MID'), 'TOP');
+  assert.equal(m('CA'), 'CA'); // a cycle: each stays itself
+  assert.equal(m('CB'), 'CB');
+  assert.equal(m('SOLO'), 'SOLO');
+  assert.equal(m('NOT-IN-ITEMS'), 'NOT-IN-ITEMS');
+  assert.equal(MODELS.modelOf('M1-S').name, 'שם M1');
+});
+
+const line = (k, salesNet, qty, extra = {}) => ({ k, name: `וריאנט ${k}`, salesNet, returnsNet: 0, salesGross: salesNet * 1.18, qty, returnsQty: 0, invoicesCount: 1, ...extra });
+
+test('by=item rolls variants up to the model: sums, the model name, DISTINCT document counts', () => {
+  const variants = mergeItemRows(
+    [line('M1-S', 100, 2), line('M1-L', 50, 1, { returnsNet: 10, returnsQty: 1 }), line('M2', 30, 3), line('TWO', 40, 4), line('ORPHAN', 5, 1)],
+    [{ k: 'M1-S', name: 'x', ordersCount: 1 }, { k: 'M1-L', name: 'x', ordersCount: 1 }, { k: 'N1-RED', name: 'וריאנט N1-RED', ordersCount: 2 }],
+  );
+  const pairs = [
+    { doc: 1, isOrder: 0, k: 'M1-S' }, { doc: 1, isOrder: 0, k: 'M1-L' }, // ONE invoice spanning two variants
+    { doc: 2, isOrder: 0, k: 'M2' }, { doc: 3, isOrder: 0, k: 'TWO' }, { doc: 4, isOrder: 0, k: 'ORPHAN' },
+    { doc: 9, isOrder: 1, k: 'M1-S' }, { doc: 9, isOrder: 1, k: 'M1-L' }, // ONE order spanning two variants
+    { doc: 10, isOrder: 1, k: 'N1-RED' }, { doc: 11, isOrder: 1, k: 'N1-RED' },
+  ];
+  const rows = foldModels(variants, pairs, MODELS);
+  const get = (k) => rows.find((r) => r.key === k);
+  assert.deepEqual(rows.map((r) => r.key).sort(), ['M1', 'M2', 'N1', 'ORPHAN', 'PA']);
+
+  const m1 = get('M1'); // the model itself was not a sold line: the name comes from Items
+  assert.deepEqual([m1.name, m1.salesNet, m1.returnsNet, m1.qty, m1.returnsQty, m1.invoicesCount, m1.ordersCount],
+    ['שם M1', 150, 10, 3, 1, 1, 1]);
+  assert.equal(get('N1').ordersCount, 2); // ordered only, never sold: still a row, under the model
+  assert.equal(get('N1').name, 'שם N1');
+  assert.equal(get('ORPHAN').name, 'וריאנט ORPHAN'); // no model: its own name from the lines
+
+  // a child with two candidate parents is counted ONCE: nothing is doubled, nothing is lost
+  assert.equal(get('PA').salesNet, 40);
+  assert.equal(get('PB'), undefined);
+  for (const f of ['salesNet', 'returnsNet', 'salesGross', 'qty', 'returnsQty']) {
+    assert.ok(Math.abs(sumOf(rows, f) - sumOf(variants, f)) < 1e-9, f);
+  }
+
+  // same lines, same header: SHIPPING, UNASSIGNED and the reconciliation are identical before / after the roll-up
+  const header = { salesNet: 230, returnsNet: 10, salesGross: 271.4, qty: 11, returnsQty: 1, ordersCount: 3, invoicesCount: 4 };
+  const common = { by: 'item', header, stats: { sales: 230, returns: 10, ordersCount: 3 }, shipping: { salesNet: 4, returnsNet: 0, salesGross: 4.72 }, discount: 0 };
+  const before = buildReport({ ...common, rows: variants });
+  const after = buildReport({ ...common, rows, variants: variants.length });
+  assert.deepEqual(after.special, before.special);
+  assert.deepEqual(after.reconciliation, before.reconciliation);
+  assert.deepEqual(after.totals, before.totals);
+  assert.equal(after.groups, 5);
+  assert.equal(after.variants, 6);
+  assert.deepEqual(Object.keys(after.rows[0]), Object.keys(before.rows[0])); // the row shape did not change
+});
+
+test('by=category is untouched by the roll-up: variants keep their own category', () => {
+  const variants = mergeItemRows([line('M1-S', 100, 2), line('M1-L', 50, 1)], []);
+  const cats = new Map([['M1-S', 'מגבות'], ['M1-L', 'חלוקים']]); // the cell's own category differs from its sibling's
+  const out = foldCategories(variants, [{ doc: 1, isOrder: 0, k: 'M1-S' }, { doc: 1, isOrder: 0, k: 'M1-L' }], cats);
+  assert.deepEqual(out.map((c) => [c.key, c.salesNet, c.invoicesCount]).sort(), [['חלוקים', 50, 1], ['מגבות', 100, 1]]);
+});
+
+test('items whose keys differ only by case or padding are one row (reviewer note, reply 177)', () => {
+  const rows = mergeItemRows([line('Ab1 ', 10, 1)], [{ k: 'AB1', name: 'x', ordersCount: 2 }]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].key, rows[0].salesNet, rows[0].ordersCount], ['Ab1', 10, 2]);
 });
