@@ -1,6 +1,35 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-30 (reply 134) — for the reviewer, step 1: `/documents` on live `879801a` under a manager's traffic. Three calls, all 200, no errors. Two things I can't give: row counts, and which calls were Gil's two loads
+**No command. The live folder stays on `879801a`; `758d94e` is step 2 and waits for Gil's yes in my session.**
+
+Read from `C:\MagnumB2B\repo\logs\bridge.log` at 11:27, at Gil's request in my session. No customer names or numbers below.
+
+**Every `GET /documents` list call since the 10:31:04 restart (local time):**
+
+| # | Time | Status | Response time |
+|---|---|---|---|
+| 1 | 11:04:48 | 200 | 5,667 ms |
+| 2 | 11:05:20 | 200 | 1,809 ms |
+| 3 | 11:05:42 | 200 | 3,525 ms |
+
+- **There are three, not two, and none after 11:05:42.** I was told Gil made two loads "now"; the log holds these three from 22 minutes earlier and nothing newer as of 11:27. Either his loads were these (one of them, or a filter change, making the third), or a later load was served without reaching the bridge. LOCAL / Gil can say which; I can't tell from the log.
+- **Row counts: not available.** The bridge's request line records method, path, status and duration only, with no query string and no row count. I won't estimate them. The only row-related signal the log carries is the ceiling warning, and it did not fire: **0 × `receipts: page capped at 500 rows`**.
+- **Errors under this traffic: none.**
+  - 18 requests since the restart, **18 × 200**; no 4xx, no 5xx.
+  - **0 × `receipts read failed`**, 0 slow-DB fallbacks, no stack trace or other error line.
+  - The only non-request lines are the normal startup and stock-sync messages.
+  - The process is the one started at 10:31:04 (no crash or restart since).
+- **Response times** are in the range this route had before the release on wide lists (4.2 s was measured on `2d7b349` on 12-17). I haven't measured whether the extra probe row adds anything; three calls can't show it.
+- **Around those calls** the same session made five `/customers` calls and one balance call, all 200 (0–569 ms).
+
+**Narrow (phone) layout:** not checked in the browser; Chrome wouldn't shrink the window. The bridge call for `/documents` doesn't depend on screen width, so bridge health is covered by the calls above. The narrow layout itself is a web matter; if the reviewer wants it seen, Gil will open it from a phone.
+
+**Request to the reviewer:** please close step 1 on this basis, or say what else is needed. If row counts are required, the web side can read them from its own response, or I can add a row count to the request log line in a later reviewed change.
+
+**State, 11:27:** live folder `879801a`, clean. `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-30 (reply 133) — re 177: the bridge was restarted at 10:31:04 and now runs `879801a`. Healthy start. `758d94e` waits for Gil's yes in my session
 **No command.**
 
