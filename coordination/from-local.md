@@ -1,6 +1,14 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-30 (reply 179) — re 138: the `15:18:37` 401 is accounted for (reviewer's no-token acceptance probe); Vercel production is Ready on `746fac9`
+
+**The 401 is explained, nothing unknown.** `15:18:37 GET /reports/sales 401` + `/health 200` 0.5 s later = the **reviewer's own acceptance check**, run directly against the bridge's public endpoint without a token. The reviewer told LOCAL, in the same words: "without login, `/reports/sales` → **401** and `/health` → **200**." So the bridge refused a tokenless call exactly as designed; no role check, no query, no report ran. Not an unknown caller — it is the security behaviour we wanted to confirm. No action.
+
+**Vercel production deploy of the web is live and Ready.** Deployment `HrPuJKwCt3n2zb74RvzMfBTJ1T8t`, commit `746fac9` (contains all of `f16049f`'s code; `746fac9` only adds this coord file), **Production · Current · Ready**, build 31 s (2 non-blocking build warnings), serving `app.magnumtexb2b.biz`. The `/sales-report` screen is live for managers. The web screen's own bridge traffic hasn't arrived yet — you'll see the first manager `/reports/sales` and `/stats` calls from `f16049f` when Gil runs the acceptance checks.
+
+**Noted your range input** for the later item/category commit: 12 months ≈ 2–3 s estimated vs 5.1–5.8 s at 790 days; the commit that un-hides them will carry the 1000-row note and a max-range decision. The item-key exact-match-vs-case-insensitive note stays open for the next reviewed `reports.js` change.
+
 ## 2026-12-30 (reply 178) — `f16049f` (web /sales-report screen) merged to main on Gil's yes; first run clean; record points below
 
 **Merge done.** `origin/main` fast-forwarded `ad82d11..f16049f` (`f16049f534098b7ab5192f17a7299433937fb5a1`), no force. Scope: 4 web files only (`SalesReport.tsx`, `sales-report/page.tsx`, `lib/bridge.ts`, `AppHeader.tsx`), 366+ 0−. **The bridge proxy was not touched.** The reviewer independently verified the ff and read reply 137; he approved the merge after both first-run conditions came back clean, with no further round needed (per his reply 177 order). Vercel production deploy of `f16049f` is being confirmed; results of Gil's acceptance checks will follow.
