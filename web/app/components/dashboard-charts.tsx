@@ -6,7 +6,7 @@ import type { SeriesPoint } from "../../lib/bridge";
 export const ils = (n: number | undefined) => (n == null ? "—" : `${Math.round(n).toLocaleString("he-IL")} ₪`);
 export const num = (n: number | undefined) => (n == null ? "—" : n.toLocaleString("he-IL"));
 
-export type BarItem = { label: string; sub?: string; value: number; qty?: number; id?: string };
+export type BarItem = { label: string; sub?: string; value: number; qty?: number; id?: string; noPick?: boolean };
 
 // Horizontal bar list — a compact graphical "top N". `metric` picks sum (₪) or quantity;
 // bars re-sort by the chosen metric. `qtyLabel` names the quantity (e.g. "הזמנות").
@@ -26,7 +26,7 @@ export function BarList({ title, items, metric, qtyLabel, onPick, pickHint }: {
       <h3 style={{ color: "var(--brand-strong)", margin: "0 0 10px" }}>{title}{useQty && qtyLabel ? <span style={{ fontSize: 12, fontWeight: 400, color: "var(--ink-muted)" }}> · {qtyLabel}</span> : null}</h3>
       <div style={{ display: "grid", gap: 9 }}>
         {rows.map((it, i) => {
-          const clickable = !!onPick;
+          const clickable = !!onPick && !it.noPick;
           return (
             <div key={i} onClick={clickable ? () => onPick!(it, i) : undefined}
               title={clickable ? pickHint : undefined}

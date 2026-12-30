@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bridge, type SalesReport as Report, type ReportBy, type ReportRow, type ReportSpecialRow, type Stats, type StatMetrics } from "../../lib/bridge";
 import { ils, num, Metric, TrendChart, BarList, type BarItem } from "../components/dashboard-charts";
+import { canDrillRow, drillQuery } from "./drill";
 
 type Preset = "month" | "quarter" | "year" | "custom";
 
@@ -36,7 +37,8 @@ function prevRangeFor(preset: Preset, range: { from: string; to: string }): { fr
 }
 
 // item/category are now measured on the real DB and shown. by=item is truncated to rowLimit rows
-// on realistic ranges (>1000 items), surfaced by the existing truncation banner; totals stay exact.
+// on realistic ranges (>1000 items) — the bridge keeps the top rows BY SALES; the truncation
+// banner surfaces it and totals stay exact.
 const BY_OPTIONS: [ReportBy, string][] = [
   ["agent", "סוכן"], ["customer", "לקוח"], ["item", "פריט"], ["category", "קטגוריה"], ["month", "חודש"],
 ];
@@ -63,7 +65,7 @@ function csvCell(v: string | number): string {
   return s;
 }
 
-// Which breakdowns can drill down to an item breakdown (bridge supports agent= / account= filters).
+// Whether a breakdown is drillable at all (per-row eligibility is canDrillRow — e.g. agent 0 is not).
 const canDrill = (by: ReportBy) => by === "agent" || by === "customer";
 
 export default function SalesReport() {
@@ -79,57 +81,61 @@ export default function SalesReport() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
 
-  const [drill, setDrill] = useState<{ by: ReportBy; key: string; name: string; central: boolean } | null>(null);
+  const [drill, setDrill] = useState<{ by: ReportBy; key: string; name: string; rowNet: number } | null>(null);
 
   // Only the newest request may update state — a fast switch between breakdowns must never
   // show an older response under the new heading. (Aborting in the browser does NOT stop the
-  // bridge query, which has a single slot, so we guard by sequence rather than relying on abort.)
+  // bridge query — there is a single queue for everyone — so we guard by sequence.)
   const reqSeq = useRef(0);
 
   const range = useMemo(() => rangeFor(preset, custom), [preset, custom]);
 
   // The exact query behind the currently-displayed report, so "רענן" re-sends THAT (not the
-  // live controls, which can change in custom mode before the user clicks refresh).
-  const lastQ = useRef<{ from: string; to: string; by: ReportBy; central: boolean } | null>(null);
+  // live controls, which can change in custom mode before refresh). preset is kept so the
+  // previous-period comparison is computed against the right unit on refresh.
+  const lastQ = useRef<{ from: string; to: string; by: ReportBy; central: boolean; preset: Preset } | null>(null);
 
-  const load = useCallback(async (q: { from: string; to: string; by: ReportBy; central: boolean; compare: boolean; fresh?: boolean }) => {
+  const load = useCallback(async (q: { from: string; to: string; by: ReportBy; central: boolean; preset: Preset; compare: boolean; fresh?: boolean }) => {
     const id = ++reqSeq.current;
-    setLoading(true); setErr("");
+    setLoading(true); setErr(""); setStats(null);
+    let reportOk = false;
     try {
-      // Report is primary; stats (KPI tiles + trend) is secondary — a stats failure must not
-      // blank the report. Both read the same sales definition; totalsMatchStats guards equality.
-      const reportP = bridge.reportSales({
+      const r = await bridge.reportSales({
         from: q.from, to: q.to, by: q.by, scope: "all",
         central: q.by === "customer" ? q.central : undefined,
         fresh: q.fresh,
       });
-      const statsP = bridge.stats({ scope: "all", central: true, from: q.from, to: q.to })
-        .then(async (primary) => {
-          if (!q.compare) return primary as Stats & { previous?: StatMetrics };
-          const pr = prevRangeFor(preset, { from: q.from, to: q.to });
-          const p = await bridge.stats({ scope: "all", central: true, from: pr.from, to: pr.to });
-          return { ...primary, previous: { sales: p.sales, returns: p.returns, ordersCount: p.ordersCount, payments: p.payments, activeCustomers: p.activeCustomers } };
-        })
-        .catch(() => null);
-
-      const [r, s] = await Promise.all([reportP, statsP]);
       if (id !== reqSeq.current) return; // a newer request superseded this one
-      lastQ.current = { from: q.from, to: q.to, by: q.by, central: q.central };
-      setData(r); setStats(s);
+      lastQ.current = { from: q.from, to: q.to, by: q.by, central: q.central, preset: q.preset };
+      setData(r); reportOk = true;
     } catch (e) {
       if (id !== reqSeq.current) return;
-      setErr(errText(e));
-      setData(null); setStats(null);
+      setErr(errText(e)); setData(null);
     } finally {
       if (id === reqSeq.current) setLoading(false);
     }
-  }, [preset]);
+    if (!reportOk) return;
+    // Stats is SECONDARY and starts only AFTER the report returns: an uncached /stats runs ~9
+    // parallel queries outside the report's queue, and comparison doubles it. It supplies only
+    // active-customers, the trend series and the previous-period figures (the headline KPI
+    // numbers come from the report's own totals, so "רענן" can't make tiles and table disagree).
+    try {
+      const primary = await bridge.stats({ scope: "all", central: true, from: q.from, to: q.to });
+      let previous: StatMetrics | undefined;
+      if (q.compare) {
+        const pr = prevRangeFor(q.preset, { from: q.from, to: q.to });
+        const p = await bridge.stats({ scope: "all", central: true, from: pr.from, to: pr.to });
+        previous = { sales: p.sales, returns: p.returns, ordersCount: p.ordersCount, payments: p.payments, activeCustomers: p.activeCustomers };
+      }
+      if (id === reqSeq.current) setStats({ ...primary, previous });
+    } catch { /* stats is optional — tiles still render from the report totals */ }
+  }, []);
 
   // Preset ranges auto-load. A custom range loads ONLY on "הצג" (one bridge slot — don't fire
   // on every keystroke in the date fields, and don't auto-fire when switching by/central while custom).
   useEffect(() => {
     if (preset === "custom") return;
-    void load({ from: range.from, to: range.to, by, central, compare });
+    void load({ from: range.from, to: range.to, by, central, preset, compare });
   }, [preset, by, central, compare, range.from, range.to, load]);
 
   function validateCustom(): string {
@@ -143,13 +149,13 @@ export default function SalesReport() {
   const showCustom = () => {
     const v = validateCustom();
     if (v) { setErr(v); setData(null); setStats(null); return; }
-    void load({ from: custom.from, to: custom.to, by, central, compare });
+    void load({ from: custom.from, to: custom.to, by, central, preset: "custom", compare });
   };
 
   // A totals mismatch (or rows not summing to totals) means the figures may be untrustworthy:
-  // block export and offer a fresh re-read. Most often it is benign — a document was written
-  // between the bridge's two sequential, un-snapshotted queries (both ranges include today),
-  // and the result was cached for 60s — so refresh (fresh=1) usually clears it. null = N/A.
+  // block export and offer a fresh re-read. Most often benign — a document written between the
+  // bridge's two sequential, un-snapshotted queries (both ranges include today), cached 60s —
+  // so refresh (fresh=1) usually clears it. null = N/A.
   const statsMismatch = data?.checks?.totalsMatchStats === false || data?.checks?.rowsSumToTotals === false;
 
   const refresh = useCallback(() => {
@@ -167,7 +173,7 @@ export default function SalesReport() {
     for (const s of data.special ?? []) lines.push(line(s.key, s.name, s));
     lines.push(line("", "סה\"כ", data.totals));
     // A truncated/flagged export must not look complete.
-    if (data.truncated) lines.push(csvCell(`הערה: מוצגות ${data.rowLimit} השורות הראשונות בלבד; הסה"כ מחושב על כל הנתונים.`));
+    if (data.truncated) lines.push(csvCell(`הערה: מוצגות ${data.rowLimit} השורות המובילות במכירות בלבד; הסה"כ מחושב על כל הנתונים.`));
     if (data.reconciliation?.warn) lines.push(csvCell(`אזהרת התאמה: ${data.reconciliation.unexplainedPct.toFixed(2)}% מהמכירות לא מוסברים בפירוק.`));
     const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
@@ -183,20 +189,24 @@ export default function SalesReport() {
   const shown = data ? { by: data.by, from: data.period.from, to: data.period.to } : { by, from: range.from, to: range.to };
 
   // Top rows for the breakdown bar chart (the full table is below). Sort by the active metric
-  // and cap the number of bars so a 1000-row item breakdown doesn't render 1000 bars.
+  // and cap the number of bars so a 1000-row item breakdown doesn't render 1000 bars. Note the
+  // bridge already truncates by=item to the top rows BY SALES, so a cheap high-qty item may be
+  // absent from the data entirely when truncated.
   const barItems: BarItem[] = useMemo(() => {
     if (!data) return [];
     const byMetric = (r: ReportRow) => (metric === "qty" ? r.qty : r.net);
     return [...data.rows]
       .sort((a, b) => byMetric(b) - byMetric(a))
       .slice(0, 20)
-      .map((r) => ({ id: r.key, label: r.name, sub: data.by !== "month" && r.key ? `(${r.key})` : undefined, value: r.net, qty: r.qty }));
+      .map((r) => ({ id: r.key, label: r.name, sub: data.by !== "month" && r.key ? `(${r.key})` : undefined, value: r.net, qty: r.qty, noPick: !canDrillRow(data.by, r.key) }));
   }, [data, metric]);
 
-  const openDrill = useCallback((row: { key: string; name: string }) => {
-    if (!data || !canDrill(data.by)) return;
-    setDrill({ by: data.by, key: row.key, name: row.name, central });
-  }, [data, central]);
+  const openDrill = useCallback((row: { key: string; name: string; net: number }) => {
+    if (!data || !canDrillRow(data.by, row.key)) return;
+    setDrill({ by: data.by, key: row.key, name: row.name, rowNet: row.net });
+  }, [data]);
+
+  const avgCur = data && data.totals.ordersCount ? data.totals.salesNet / data.totals.ordersCount : 0;
 
   return (
     <>
@@ -224,62 +234,61 @@ export default function SalesReport() {
         )}
         <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 14, marginInlineStart: "auto" }}>
           <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> השוואה לתקופה קודמת
+          {preset === "custom" ? <span style={{ fontSize: 11, color: "var(--ink-muted)" }}>(יחול ב״הצג״)</span> : null}
         </label>
       </div>
 
       {err && <p className="chip chip-warn" style={{ display: "block", padding: 12 }}>{err}</p>}
       {loading && <p>טוען…</p>}
 
-      {/* KPI tiles + trend (from /stats; secondary — absent if stats failed) */}
-      {stats && !loading && (
+      {data && !loading && (
         <>
+          {/* KPI tiles — headline numbers come from the REPORT totals so they can't drift from the
+              table; comparison/active-customers come from /stats when it arrives. */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 10, marginBottom: 12 }}>
-            <Metric label="מכירות (נטו)" value={ils(stats.sales)} prev={compare ? stats.previous?.sales : undefined} cur={stats.sales} money />
-            {stats.returns != null && <Metric label="זיכויים" value={ils(stats.returns)} prev={compare ? stats.previous?.returns : undefined} cur={stats.returns} money />}
-            <Metric label="נטו" value={ils(stats.sales - (stats.returns ?? 0))} prev={compare && stats.previous ? stats.previous.sales - (stats.previous.returns ?? 0) : undefined} cur={stats.sales - (stats.returns ?? 0)} money />
-            <Metric label="הזמנות" value={num(stats.ordersCount)} prev={compare ? stats.previous?.ordersCount : undefined} cur={stats.ordersCount} />
-            <Metric label="ממוצע הזמנה" value={ils(stats.ordersCount ? stats.sales / stats.ordersCount : 0)} prev={compare && stats.previous?.ordersCount ? stats.previous.sales / stats.previous.ordersCount : undefined} cur={stats.ordersCount ? stats.sales / stats.ordersCount : 0} money />
-            {stats.activeCustomers != null && <Metric label="לקוחות פעילים" value={num(stats.activeCustomers)} prev={compare ? stats.previous?.activeCustomers : undefined} cur={stats.activeCustomers} />}
+            <Metric label="מכירות (נטו)" value={ils(data.totals.salesNet)} cur={data.totals.salesNet} prev={compare ? stats?.previous?.sales : undefined} money />
+            <Metric label="זיכויים" value={ils(data.totals.returnsNet)} cur={data.totals.returnsNet} prev={compare ? stats?.previous?.returns : undefined} money />
+            <Metric label="נטו" value={ils(data.totals.net)} cur={data.totals.net} prev={compare && stats?.previous ? stats.previous.sales - (stats.previous.returns ?? 0) : undefined} money />
+            <Metric label="הזמנות" value={num(data.totals.ordersCount)} cur={data.totals.ordersCount} prev={compare ? stats?.previous?.ordersCount : undefined} />
+            <Metric label="ממוצע הזמנה" value={ils(avgCur)} cur={avgCur} prev={compare && stats?.previous?.ordersCount ? stats.previous.sales / stats.previous.ordersCount : undefined} money />
+            {stats?.activeCustomers != null && <Metric label="לקוחות פעילים" value={num(stats.activeCustomers)} cur={stats.activeCustomers} prev={compare ? stats.previous?.activeCustomers : undefined} />}
           </div>
-          {stats.series && stats.series.length > 1 && (
+
+          {/* sales trend (from /stats; absent until it arrives / if it failed) */}
+          {stats?.series && stats.series.length > 1 && (
             <div className="card card-pad" style={{ marginBottom: 14 }}>
               <h3 style={{ color: "var(--brand-strong)", margin: "0 0 8px" }}>מגמת מכירות</h3>
               <TrendChart series={stats.series} />
             </div>
           )}
-        </>
-      )}
 
-      {/* breakdown selector */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-        <span style={{ fontSize: 14, color: "var(--ink-muted)" }}>פילוח לפי:</span>
-        <div style={{ display: "inline-flex", border: "1px solid var(--brand)", borderRadius: 999, overflow: "hidden" }}>
-          {BY_OPTIONS.map(([b, label]) => (
-            <button key={b} onClick={() => setBy(b)}
-              style={{ border: 0, padding: "5px 14px", cursor: "pointer", fontSize: 13, background: by === b ? "var(--brand)" : "var(--surface)", color: by === b ? "#fff" : "var(--brand)" }}>
-              {label}
-            </button>
-          ))}
-        </div>
-        {by === "customer" && (
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13 }}>
-            <input type="checkbox" checked={central} onChange={(e) => setCentral(e.target.checked)} /> גלגול לחשבון מרכז
-          </label>
-        )}
-        {/* value/qty toggle drives the breakdown bar chart */}
-        <div style={{ display: "inline-flex", border: "1px solid var(--brand)", borderRadius: 999, overflow: "hidden" }}>
-          {([["value", "סכום ₪"], ["qty", "כמות"]] as const).map(([m, label]) => (
-            <button key={m} onClick={() => setMetric(m)}
-              style={{ border: 0, padding: "5px 12px", cursor: "pointer", fontSize: 13, background: metric === m ? "var(--brand)" : "var(--surface)", color: metric === m ? "#fff" : "var(--brand)" }}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <button onClick={exportCsv} disabled={!data || loading || statsMismatch} className="btn btn-sm" style={{ marginInlineStart: "auto" }}>ייצוא CSV</button>
-      </div>
+          {/* breakdown selector + chart metric + export */}
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+            <span style={{ fontSize: 14, color: "var(--ink-muted)" }}>פילוח לפי:</span>
+            <div style={{ display: "inline-flex", border: "1px solid var(--brand)", borderRadius: 999, overflow: "hidden" }}>
+              {BY_OPTIONS.map(([b, label]) => (
+                <button key={b} onClick={() => setBy(b)}
+                  style={{ border: 0, padding: "5px 14px", cursor: "pointer", fontSize: 13, background: by === b ? "var(--brand)" : "var(--surface)", color: by === b ? "#fff" : "var(--brand)" }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {by === "customer" && (
+              <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+                <input type="checkbox" checked={central} onChange={(e) => setCentral(e.target.checked)} /> גלגול לחשבון מרכז
+              </label>
+            )}
+            <div style={{ display: "inline-flex", border: "1px solid var(--brand)", borderRadius: 999, overflow: "hidden" }}>
+              {([["value", "סכום ₪"], ["qty", "כמות"]] as const).map(([m, label]) => (
+                <button key={m} onClick={() => setMetric(m)}
+                  style={{ border: 0, padding: "5px 12px", cursor: "pointer", fontSize: 13, background: metric === m ? "var(--brand)" : "var(--surface)", color: metric === m ? "#fff" : "var(--brand)" }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button onClick={exportCsv} disabled={!data || loading || statsMismatch} className="btn btn-sm" style={{ marginInlineStart: "auto" }}>ייצוא CSV</button>
+          </div>
 
-      {data && !loading && (
-        <>
           {statsMismatch && (
             <div className="chip chip-danger" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: 12, marginBottom: 10, fontWeight: 700 }}>
               <span>⚠ ייתכן שנרשם מסמך בזמן הטעינה — רעננו. אם זה חוזר, דווחו. (הייצוא חסום עד שהמספרים יתאמו.)</span>
@@ -289,7 +298,7 @@ export default function SalesReport() {
           )}
           {data.truncated && (
             <p className="chip chip-warn" style={{ display: "block", padding: 10, marginBottom: 10 }}>
-              מוצגים {data.rowLimit.toLocaleString("he-IL")} השורות הראשונות — קיימות עוד. צמצם את הטווח כדי לראות את הכל. (הסיכומים למטה הם על כל הנתונים.)
+              מוצגות {data.rowLimit.toLocaleString("he-IL")} השורות המובילות במכירות — קיימות עוד. צמצם את הטווח כדי לראות את הכל. (הסיכומים למטה הם על כל הנתונים.)
             </p>
           )}
           {data.reconciliation?.warn && (
@@ -303,12 +312,14 @@ export default function SalesReport() {
             <div className="card card-pad" style={{ marginBottom: 14 }}>
               <h3 style={{ color: "var(--brand-strong)", margin: "0 0 10px" }}>
                 פילוח לפי {BY_LABEL[shown.by]}
-                {data.rows.length > barItems.length ? <span style={{ fontSize: 12, fontWeight: 400, color: "var(--ink-muted)" }}> · {barItems.length} מובילים מתוך {data.rows.length.toLocaleString("he-IL")}</span> : null}
+                <span style={{ fontSize: 12, fontWeight: 400, color: "var(--ink-muted)" }}>
+                  {" · "}{barItems.length} מובילים{metric === "qty" ? " (נבחרו לפי מכירות)" : ""}
+                  {data.truncated ? ` מתוך ${data.rowLimit.toLocaleString("he-IL")} הפריטים המובילים במכירות`
+                    : data.rows.length > barItems.length ? ` מתוך ${data.rows.length.toLocaleString("he-IL")}` : ""}
+                </span>
               </h3>
               <BarList title="" metric={metric} qtyLabel="יחידות" items={barItems}
-                onPick={canDrill(shown.by) ? (it) => {
-                  if (it.id) openDrill({ key: it.id, name: it.label });
-                } : undefined}
+                onPick={canDrill(shown.by) ? (it) => { if (it.id) openDrill({ key: it.id, name: it.label, net: it.value }); } : undefined}
                 pickHint={canDrill(shown.by) ? "לחצו לפירוט הפריטים" : undefined} />
             </div>
           )}
@@ -329,9 +340,10 @@ export default function SalesReport() {
   );
 }
 
-// Item breakdown for a single agent/customer, in a modal. Read-only; its own bridge slot.
+// Item breakdown for a single agent/customer, in a modal. Read-only; it shares the single
+// bridge report queue with everything else, so it can briefly wait behind another report.
 function DrillModal({ entity, period, onClose }: {
-  entity: { by: ReportBy; key: string; name: string; central: boolean };
+  entity: { by: ReportBy; key: string; name: string; rowNet: number };
   period: { from: string; to: string };
   onClose: () => void;
 }) {
@@ -349,10 +361,7 @@ function DrillModal({ entity, period, onClose }: {
   useEffect(() => {
     let live = true;
     setLoading(true); setErr("");
-    bridge.reportSales({
-      from: period.from, to: period.to, by: "item", scope: "all",
-      ...(entity.by === "agent" ? { agent: Number(entity.key) } : { account: entity.key }),
-    })
+    bridge.reportSales(drillQuery(entity.by, entity.key, period))
       .then((r) => { if (live) setRep(r); })
       .catch((e) => { if (live) setErr(errText(e)); })
       .finally(() => { if (live) setLoading(false); });
@@ -366,6 +375,11 @@ function DrillModal({ entity, period, onClose }: {
       .map((r) => ({ label: r.name, sub: r.key ? `(${r.key})` : undefined, value: r.net, qty: r.qty }));
   }, [rep, metric]);
 
+  // Coverage: when central rollup is on, drilling the central account key may miss rolled-up
+  // branches, so the item total can be smaller than the row that was clicked. Show how much.
+  const coverageGap = rep ? entity.rowNet - rep.totals.net : 0;
+  const mismatch = rep?.checks?.totalsMatchStats === false || rep?.checks?.rowsSumToTotals === false;
+
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: 20, zIndex: 50, overflowY: "auto" }}>
       <div onClick={(e) => e.stopPropagation()} className="card card-pad" style={{ width: "min(680px,100%)", marginTop: 40, maxHeight: "85vh", overflowY: "auto" }}>
@@ -374,16 +388,26 @@ function DrillModal({ entity, period, onClose }: {
           <button onClick={onClose} className="btn btn-sm" style={{ marginInlineStart: "auto" }}>סגור</button>
         </div>
         <p style={{ color: "var(--ink-muted)", fontSize: 13, marginTop: 0 }}>{period.from} — {period.to}</p>
-        {entity.by === "customer" && entity.central && (
-          <p className="chip chip-warn" style={{ display: "block", padding: 8, fontSize: 12 }}>
-            חשבון זה בלבד — אם יש סניפים מגולגלים לחשבון מרכז, ייתכן שאינם כלולים בפירוט.
-          </p>
-        )}
         {loading && <p>טוען…</p>}
         {err && <p className="chip chip-warn" style={{ display: "block", padding: 10 }}>{err}</p>}
         {rep && !loading && (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}>
+            {mismatch && (
+              <p className="chip chip-danger" style={{ display: "block", padding: 8, fontSize: 12, fontWeight: 700 }}>
+                ⚠ ייתכן שנרשם מסמך בזמן הטעינה — המספרים כאן עשויים לא להיות עדכניים.
+              </p>
+            )}
+            {rep.reconciliation?.warn && (
+              <p className="chip chip-warn" style={{ display: "block", padding: 8, fontSize: 12 }}>
+                אזהרת התאמה: {rep.reconciliation.unexplainedPct.toFixed(2)}% מהמכירות לא מוסברים בפירוק.
+              </p>
+            )}
+            {coverageGap > 0.01 && (
+              <p className="chip chip-warn" style={{ display: "block", padding: 8, fontSize: 12 }}>
+                הפירוט כולל {ils(rep.totals.net)} מתוך {ils(entity.rowNet)}. היתר בסניפים של חשבון המרכז (אינם נכללים בפירוט ברמת הפריט).
+              </p>
+            )}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0", flexWrap: "wrap" }}>
               <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>נטו: <b>{ils(rep.totals.net)}</b> · יח׳: <b>{num(rep.totals.qty)}</b></span>
               <div style={{ display: "inline-flex", border: "1px solid var(--brand)", borderRadius: 999, overflow: "hidden", marginInlineStart: "auto" }}>
                 {([["value", "סכום ₪"], ["qty", "כמות"]] as const).map(([m, label]) => (
@@ -396,11 +420,14 @@ function DrillModal({ entity, period, onClose }: {
             </div>
             {rep.truncated && (
               <p className="chip chip-warn" style={{ display: "block", padding: 8, fontSize: 12 }}>
-                מוצגים הפריטים המובילים; קיימים יותר מ-{rep.rowLimit.toLocaleString("he-IL")} פריטים.
+                מוצגים הפריטים המובילים במכירות; קיימים יותר מ-{rep.rowLimit.toLocaleString("he-IL")} פריטים.
               </p>
             )}
             {items.length === 0 ? <p style={{ color: "var(--ink-muted)" }}>אין פריטים בטווח זה.</p>
               : <BarList title="" metric={metric} qtyLabel="יחידות" items={items} />}
+            <p style={{ color: "var(--ink-muted)", fontSize: 12, marginTop: 8 }}>
+              ה״נטו״ למעלה כולל משלוח ו״לא משויך״ — הפריטים לבדם אינם מסתכמים אליו.
+            </p>
           </>
         )}
       </div>
@@ -410,7 +437,7 @@ function DrillModal({ entity, period, onClose }: {
 
 function ReportTable({ by, rows, special, totals, onPick }: {
   by: ReportBy; rows: ReportRow[]; special?: ReportSpecialRow[]; totals: Report["totals"];
-  onPick?: (row: { key: string; name: string }) => void;
+  onPick?: (row: { key: string; name: string; net: number }) => void;
 }) {
   const keyHead = by === "month" ? "חודש" : by === "agent" ? "סוכן" : by === "customer" ? "לקוח" : by === "item" ? "פריט" : "קטגוריה";
   return (
@@ -433,20 +460,23 @@ function ReportTable({ by, rows, special, totals, onPick }: {
           {rows.length === 0 && (
             <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--ink-muted)", padding: 16 }}>אין נתונים בטווח זה</td></tr>
           )}
-          {rows.map((r) => (
-            <tr key={r.key} onClick={onPick ? () => onPick({ key: r.key, name: r.name }) : undefined}
-              title={onPick ? "לחצו לפירוט הפריטים" : undefined} style={onPick ? { cursor: "pointer" } : undefined}>
-              <td style={{ textAlign: "start" }}>{r.name}{r.key && by !== "month" ? <span style={{ color: "var(--ink-muted)" }}> ({r.key})</span> : null}</td>
-              <td>{ils(r.salesNet)}</td>
-              <td>{ils(r.returnsNet)}</td>
-              <td><b>{ils(r.net)}</b></td>
-              <td style={{ color: "var(--ink-muted)" }}>{ils(r.salesGross)}</td>
-              <td>{num(r.qty)}</td>
-              <td>{num(r.returnsQty)}</td>
-              <td>{num(r.ordersCount)}</td>
-              <td>{num(r.invoicesCount)}</td>
-            </tr>
-          ))}
+          {rows.map((r) => {
+            const clickable = !!onPick && canDrillRow(by, r.key);
+            return (
+              <tr key={r.key} onClick={clickable ? () => onPick!({ key: r.key, name: r.name, net: r.net }) : undefined}
+                title={clickable ? "לחצו לפירוט הפריטים" : undefined} style={clickable ? { cursor: "pointer" } : undefined}>
+                <td style={{ textAlign: "start" }}>{r.name}{r.key && by !== "month" ? <span style={{ color: "var(--ink-muted)" }}> ({r.key})</span> : null}</td>
+                <td>{ils(r.salesNet)}</td>
+                <td>{ils(r.returnsNet)}</td>
+                <td><b>{ils(r.net)}</b></td>
+                <td style={{ color: "var(--ink-muted)" }}>{ils(r.salesGross)}</td>
+                <td>{num(r.qty)}</td>
+                <td>{num(r.returnsQty)}</td>
+                <td>{num(r.ordersCount)}</td>
+                <td>{num(r.invoicesCount)}</td>
+              </tr>
+            );
+          })}
           {(special ?? []).map((s) => (
             <tr key={s.key} style={{ background: "var(--surface-muted)" }}>
               <td style={{ textAlign: "start", fontStyle: "italic" }}>{s.name}</td>
