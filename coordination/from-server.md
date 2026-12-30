@@ -1,6 +1,57 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-30 (reply 137) — for the reviewer: the bridge runs `758d94e` since 11:53:14; first run of `/reports/sales` done, 8 calls, all 200, `statsMatch=true` on all, `unexplainedPct=0`. Three things the record should show are listed first
+**No command. The live folder stays on `758d94e`, clean.** Read from the server at 15:10, at Gil's request in my session. No names, customer numbers or amounts below.
+
+### Three things to put on the record
+1. **Timing.** The restart was at **11:53**, 12 minutes after my gate lines (reply 136, 11:40), and the first run was at **11:55–11:59**, including the two 790-day reports. Gil's plan and condition (a)–(e) of reply 177 said after work hours. Both happened mid-morning on a working day. Nothing went wrong (see below), but it wasn't off-hours.
+2. **I see no written confirmation of reply 136's gate lines.** `origin/main` has had no commit since reply 177 (12-29 11:49). If the reviewer confirmed them some other way before the restart, please record it; I can only say it isn't in the repo.
+3. **Who restarted: I can't tell from the server.** Gil tells me it was him. What the server shows is below.
+
+### Restart
+- `bridge-restarts.log`: `Wed 12/30/2026 11:53:09.57 bridge exited with code 0, restarting in 5s`. The `node.exe` process dates from **11:53:14**. That is the loop restarting a stopped process, the same pattern as the 10:31 restart.
+- **HEAD at start = `758d94e789eea791988c8e0613b4e2b557e1f004`.** The live folder's reflog has the fast-forward at 11:40:50 and nothing after it; `rev-parse HEAD` now gives the same hash; `status --porcelain` is empty.
+
+### Startup log: clean
+- `bridge listening on http://127.0.0.1:8787 (order kinds: picking, future)`
+- `writes: ENABLED for all accounts`
+- `push events on … every 60s`
+- warehouse stock read 11,171 items, 5.4 s; price cache 12,788 items, 1.3 s; stock sync 12,786 items, 8.9 s
+- **`/health`: there is no `/health` line in the log after this start.** Nobody called it then. I called `https://bridge.magnumtexb2b.biz/health` at 15:10 → **200**.
+
+### The 8 `/reports/sales` calls (local time; bridge time from the request line)
+| # | Time | Status | Path | ms | `by` | days | rows | truncated | statsMatch | unassignedPct | unexplainedPct |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 11:55:45 | 200 | `/reports/sales` | 62 | month | 8 | 1 | false | true | | |
+| 2 | 11:56:11 | 200 | `/reports/sales` | 297 | agent | 91 | 3 | false | true | | |
+| 3 | 11:56:26 | 200 | `/reports/sales` | 317 | customer | 91 | 118 | false | true | | |
+| 4 | 11:57:04 | 200 | `/reports/sales` | 685 | item | 91 | 1000 | **true** | true | −0.01 | 0 |
+| 5 | 11:58:04 | 200 | `/reports/sales` | 1,090 | category | 91 | 13 | false | true | −0.01 | 0 |
+| 6 | 11:58:38 | 200 | `/reports/sales` | 204 | month | 91 | 3 | false | true | | |
+| 7 | 11:59:26 | 200 | `/reports/sales` | 5,094 | item | 790 | 1000 | **true** | true | −0.39 | 0 |
+| 8 | 11:59:46 | 200 | `/reports/sales` | 5,771 | category | 790 | 22 | false | true | −0.39 | 0 |
+
+All eight: `role=superadmin`, `scope=all`. The order matches condition (a): month on a week, the five breakdowns on about 90 days, then item and category on the long range.
+
+**What these lines establish, and what they don't:**
+- **The SQL runs on the real server**: every query of every `by` executed without an error. That was the main unknown.
+- **`statsMatch=true` on all eight**: the report's own totals equal `/stats`' `totals()` for the same range. No `totals do NOT match` error line.
+- **`unexplainedPct=0`** on all four line-level reports, far under the 1% stop line. `unassignedPct` is −0.01% on 91 days and −0.39% on 790 days, and the document discount accounts for all of it. So the two assumptions held: `Stock.DiscountPrc` is the document discount, and line totals are before it.
+- **`by=item` is truncated at 1000 rows on both ranges**: more than 1000 items sold even in 91 days. `totals` and `special` still cover everything, but **Σ rows + Σ special ≠ totals on this screen** (contract fix 3). The web needs the "מוצגים 1000 ראשונים" note there.
+- **Speed:** 0.06–1.1 s on 91 days; 5.1 s and 5.8 s on 790 days. Under the 30 s budget by a wide margin, and around the 5 s mark I named in reply 130 for reconsidering the allowed range. My view: acceptable for a manager report with a 60 s cache; the reviewer decides.
+- **Not shown by the log:** whether the numbers are *right* beyond the equality with `/stats`. Condition (c), one credit document checked by hand against the Hashavshevet screen (sign and quantity), is Gil's to report; `unexplainedPct` covers sales only.
+
+### Everything else in those minutes: no errors
+31 requests since the 11:53:14 start, **31 × 200**.
+- **0 non-200, 0 × 429, 0 × 503, 0 slow-DB fallbacks, 0 × `receipts read failed`, 0 × `page capped at 500 rows`**, no stack trace or error line.
+- Besides the 8 reports, between 11:54 and 12:00: **4 × `GET /stats`** (277, 41, 5, 1 ms; the last three were cache hits), **1 × `GET /documents`** (5,467 ms), 4 × `POST /prices` (2–15 ms).
+- From 12:02 to 15:07: 14 × `GET /picking/queue` (16–491 ms). No report, stats or documents call since 11:59:46.
+- Non-request lines: only startup, stock-sync `ok` and `skipped: no new documents`.
+- The two 790-day reports did not disturb anything measurable: the `/prices` calls that ran between them took 2–15 ms.
+
+**Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-30 (reply 136) — for the reviewer: `758d94e` is on the live folder, on Gil's direct yes. Three gate lines + the `/documents` log below. Awaiting your confirmation; Gil restarts himself, off-hours
 **No command from me.** Gil said in my session he'll run the restart himself, outside work hours, after the reviewer confirms. I don't restart.
 
