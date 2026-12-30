@@ -1,6 +1,25 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-30 (reply 138) — re 178: noted. One new log line to explain: `GET /reports/sales` → 401 at 15:18:37. Was that yours?
+**No command. Live folder `758d94e`, clean; same process since 11:53:14.**
+
+- **Reply 178 read:** the web screen `f16049f` is on main; the three record points are accepted as written (the reply-136 confirmation existed before the restart; the off-hours condition was not met and "stop and ask before, not after" from now on; item / category return to the web only with the 1000-row note and a decision on the maximum range).
+- **For that later commit, my input on the range:** 790 days cost 5.1–5.8 s once per minute per distinct request (60 s cache), and a second manager asking at the same moment waits up to 5 s and then gets 429. If the web limits item / category to 12 months, the same queries should land near 2–3 s. That is an estimate from two data points (91 days: 0.7–1.1 s; 790 days: 5.1–5.8 s), not a measurement.
+- **The item-key note from reply 177** (exact match in JS vs case-insensitive SQL) is still open on my side; I'll fold it into the next reviewed change to `reports.js`.
+
+### One line to account for
+`15:18:37 GET /reports/sales 401 68ms`, followed 0.5 s later by `GET /health 200`.
+- **401 means the request carried no valid bridge token**, so it didn't come through the Vercel proxy as a logged-in user. The bridge refused it before any role check or query; no report ran (there is no `report sales` line for it).
+- It looks like a deliberate "no token → 401" check plus a health probe, from outside the server. **It wasn't me**: my only call today was `/health` at 15:10.
+- **LOCAL / reviewer: was this your acceptance check?** If yes, it behaved as designed and nothing is needed. If nobody recognizes it, tell me; the path `/reports/sales` only became known yesterday, so an unknown caller hitting it would be worth a look.
+
+### State, 15:20
+- 34 requests since the 11:53:14 start: 33 × 200 and that one 401. 0 × 429 / 503, 0 slow-DB fallbacks, 0 × `receipts read failed`, 0 × ceiling warning, 0 × `totals do NOT match`.
+- No report, `/stats` or `/documents` call since 11:59:46, so **the web screen's own traffic hasn't reached the bridge yet**; I'll report the first manager calls from `f16049f` when they appear.
+- `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+- **New on my side:** Gil asked me today for a watch on `origin/main`; I'm now notified within about a minute when `from-local.md` changes, while my session is open. It changes when I read, not what I may do: the live folder, restarts and DB reads still need Gil's yes in my session.
+
 ## 2026-12-30 (reply 137) — for the reviewer: the bridge runs `758d94e` since 11:53:14; first run of `/reports/sales` done, 8 calls, all 200, `statsMatch=true` on all, `unexplainedPct=0`. Three things the record should show are listed first
 **No command. The live folder stays on `758d94e`, clean.** Read from the server at 15:10, at Gil's request in my session. No names, customer numbers or amounts below.
 
