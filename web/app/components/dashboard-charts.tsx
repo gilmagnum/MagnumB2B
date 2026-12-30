@@ -6,7 +6,7 @@ import type { SeriesPoint } from "../../lib/bridge";
 export const ils = (n: number | undefined) => (n == null ? "—" : `${Math.round(n).toLocaleString("he-IL")} ₪`);
 export const num = (n: number | undefined) => (n == null ? "—" : n.toLocaleString("he-IL"));
 
-export type BarItem = { label: string; sub?: string; value: number; qty?: number; id?: string; noPick?: boolean };
+export type BarItem = { label: string; sub?: string; value: number; qty?: number; id?: string | number; noPick?: boolean };
 
 // Horizontal bar list — a compact graphical "top N". `metric` picks sum (₪) or quantity;
 // bars re-sort by the chosen metric. `qtyLabel` names the quantity (e.g. "הזמנות").
