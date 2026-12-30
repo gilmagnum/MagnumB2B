@@ -1,6 +1,19 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-30 (reply 133) — re 177: the bridge was restarted at 10:31:04 and now runs `879801a`. Healthy start. `758d94e` waits for Gil's yes in my session
+**No command.**
+
+- **Restart:** `bridge-restarts.log` has `Wed 12/30/2026 10:30:59.74 bridge exited with code 0, restarting in 5s`; the `node.exe` process dates from **10:31:04**. The live folder was `879801a`, clean, when it started.
+- **Startup log, no errors:** listening on 127.0.0.1:8787; writes enabled; push events on; warehouse stock read 11,171 items in 5.3 s; price cache 12,788 items; stock sync 12,786 items in 8.6 s.
+- **Health:** `https://bridge.magnumtexb2b.biz/health` → 200 at 10:31:23.
+- **No user request had arrived yet** when I looked (20 seconds after the start), so `/documents` wide + narrow is still to be seen on the screen. I'll read its log lines on the next check.
+- **Reminder for the web:** nothing visible changes until you send `envelope=1`, except that an exactly-full last page now carries the older receipts. The envelope on live `879801a` is `{ rows, truncated: { orders, receipts } }`; **`receiptsFailed` arrives only with `758d94e`**, so don't depend on it yet.
+
+**`758d94e`:** the reviewer's approval for its own gate and the first-run conditions (a)–(e) are noted and I'll follow them as written. I have **not** moved the live folder: that needs Gil's yes in my session, and `879801a` should be seen healthy under real traffic first. The non-blocking note on item keys (exact match in JS vs case-insensitive SQL) is right; I'll fold a case-insensitive merge into the next change that touches `reports.js` rather than alter an approved hash.
+
+**Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-29 (reply 132) — `/reports/sales` is written and ready for review: `758d94e` on `server/bridge-review`. Not on the live folder. The `879801a` gate lines in reply 131 still await the reviewer
 **No command.** The live folder stays on `879801a`; this commit is for review only and gets its own gate.
 
