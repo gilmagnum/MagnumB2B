@@ -170,12 +170,12 @@ type ApiError = { error: { code: string; message: string } };  // message in Heb
     - `by=agent` = the customer's **current** agent (`Accounts.Agent`), as in /stats `byAgent`, not the agent on the document.
     - `by=month` = calendar month of `ValueDate`; the first and last months are partial when the range cuts them.
     - **`by=item` = one row per MODEL (reply 180), always, in every scope (so the agent / customer drill-down too).** Each sold or ordered item key is mapped to exactly one model and the variants' rows are summed; `invoicesCount` / `ordersCount` are the DISTINCT documents holding any variant of the model (one invoice with five sizes = 1). The row shape is unchanged. Parent rule, one parent per item:
-      1. a matrix cell (`IMatrixItems`) → its matrix father; a "parent SKU" note on a cell is ignored;
+      1. a matrix cell → its matrix father; a "parent SKU" note on a cell is ignored, also when the father is not in `Items`. A cell = an `IMatrixItems` row whose `FItemKey` is non-empty and differs from `ItemKey`; a row pointing at nothing or at itself does not count, and that item's note is read;
       2. any other item → its "parent SKU" note (ExtraNotes 36);
       3. several candidates in one source → the smallest key;
       4. a parent that is not in `Items`, or is the item itself → none: the item stays its own row under its own name;
       5. chains are followed to the top (a model that itself has a parent), at most 5 levels; a cycle or a deeper chain → the item stays itself.
-      Keys match trimmed and case-insensitively. `name` = the model's `Items.ItemName`. The response also carries `groups` (models in all, before the 1000 cut) and `variants` (item keys they were folded from).
+      Keys match trimmed and case-insensitively; SQL rows that fold into one key are added together. `name` = always `Items.ItemName` of the row's key, in any row order; only an item that is not in `Items` keeps its name from the lines. **The parent map is cached for one hour and `fresh=1` does not refresh it**: a new parent / child assignment shows up to an hour later. The response also carries `groups` (models in all, before the 1000 cut) and `variants` (item keys they were folded from).
     - **`by=category` is not affected**: it folds the same variant rows by each variant's own category, as /stats `topCategories` does. Its response carries `groups` (categories) and `variants` too.
   - **`special` (only `by=item|category`), each `{ key, name, salesNet, returnsNet, net, salesGross }`:**
     - `SHIPPING` "משלוח ואריזה": the M1001 / M1002 lines. `UNASSIGNED` "לא משויך": the document totals minus all lines (items + shipping) — the document discount, rounding, lines outside Tree 0 / 1.

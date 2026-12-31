@@ -210,7 +210,10 @@ export function buildModelMap(matrix, notes, items) {
     if (!c || !p || c === p || !known.has(p)) return;
     if (!map.has(c) || p < map.get(c)) map.set(c, p);
   };
-  const isCell = new Set(matrix.map((r) => normKey(r.ItemKey)));
+  // A cell = a matrix row with a real father: a non-empty FItemKey that differs from ItemKey. A row
+  // pointing at nothing or at itself does not make the item a cell, so its note is still read
+  // (reply 181, fix 2). A cell whose father is missing from Items stays a cell: its note is ignored.
+  const isCell = new Set(matrix.filter((r) => normKey(r.FItemKey) && normKey(r.FItemKey) !== normKey(r.ItemKey)).map((r) => normKey(r.ItemKey)));
   const cells = new Map();
   for (const r of matrix) pick(cells, r.ItemKey, r.FItemKey);
   const byNote = new Map();
@@ -237,7 +240,8 @@ export function buildModelMap(matrix, notes, items) {
     modelOf(itemKey) {
       const n = normKey(itemKey);
       const m = resolve(n);
-      return m === n ? { key: known.get(n)?.key ?? String(itemKey).trim() } : known.get(m);
+      // Always the Items entry (key spelling + name) when there is one, whichever row arrives first.
+      return known.get(m) ?? { key: String(itemKey).trim() };
     },
   };
 }
@@ -270,20 +274,26 @@ const bySalesThenKey = (x, y) => y.salesNet - x.salesNet || (String(x.key) < Str
 
 // Item rows: sales / returns lines merged with the orders-per-item counts (an item that was only
 // ordered, or only returned, still gets a row).
-export function mergeItemRows(lines, orders) {
-  const map = new Map(); // keyed case-insensitively, as SQL groups; the first spelling seen is shown
+// idOf decides which SQL rows are the same item. SQL may hand back several rows that idOf folds
+// together (a leading space, or letter case under a case-sensitive collation): they are ADDED into
+// one row, never overwritten (reply 181, fix 1). The first spelling and name seen are shown.
+// The counts of folded rows are added too; the line-level breakdowns do not use them (their
+// document counts come from the (document, item) pairs).
+export function mergeItemRows(lines, orders, idOf = trim) {
+  const map = new Map();
+  const rowOf = (r) => {
+    const id = idOf(r.k);
+    if (!map.has(id)) map.set(id, { key: trim(r.k), name: trim(r.name) ?? '', ...zeroMoney(), qty: 0, returnsQty: 0, ordersCount: 0, invoicesCount: 0 });
+    return map.get(id);
+  };
   for (const r of lines) {
-    map.set(normKey(r.k), {
-      key: trim(r.k), name: trim(r.name) ?? '', ...moneyOf(r), qty: num(r.qty), returnsQty: num(r.returnsQty),
-      ordersCount: 0, invoicesCount: num(r.invoicesCount),
-    });
+    const row = rowOf(r);
+    addMoney(row, r);
+    row.qty += num(r.qty);
+    row.returnsQty += num(r.returnsQty);
+    row.invoicesCount += num(r.invoicesCount);
   }
-  for (const o of orders) {
-    const k = normKey(o.k);
-    const row = map.get(k) ?? { key: trim(o.k), name: trim(o.name) ?? '', ...zeroMoney(), qty: 0, returnsQty: 0, ordersCount: 0, invoicesCount: 0 };
-    row.ordersCount = num(o.ordersCount);
-    map.set(k, row);
-  }
+  for (const o of orders) rowOf(o).ordersCount += num(o.ordersCount);
   return [...map.values()];
 }
 
@@ -318,8 +328,8 @@ export function foldCategories(items, pairs, cats) {
   });
 }
 
-// Model rows from item rows (reply 180). Name: the model's name in Items; when the item has no
-// parent (or the parent is not in Items) it stays itself, under its own name from the lines.
+// Model rows from item rows (reply 180). Name: always Items.ItemName of the row's key; only an item
+// that is not in Items at all falls back to its own name from the lines.
 export function foldModels(items, pairs, models) {
   const ownName = new Map(items.map((it) => [normKey(it.key), it.name]));
   return foldItems(items, pairs, (k, it) => {
@@ -438,7 +448,9 @@ async function compute({ by, central, range, scope }) {
     // Both line-level breakdowns fold the same variant rows: by category (unchanged), or by model.
     const pairs = await step(() => docItemPairs(range, scope));
     const capped = lines.length >= ITEM_CEILING || orders.length >= ITEM_CEILING || pairs.length >= PAIR_CEILING;
-    const variants = mergeItemRows(lines, orders);
+    // Category keeps exact (trimmed) item keys, as on live, so its output does not move; the model
+    // roll-up matches keys case-insensitively, like its parent map.
+    const variants = mergeItemRows(lines, orders, by === 'category' ? trim : normKey);
     const rows = by === 'category'
       ? foldCategories(variants, pairs, await itemCategories())
       : foldModels(variants, pairs, await step(() => modelMap()));
