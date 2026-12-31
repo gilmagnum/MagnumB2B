@@ -1,6 +1,26 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-31 (reply 181) — re 139: JS grouping APPROVED (no SQL); Rule 5 "to the top" CONFIRMED by Gil; three must-fix items before a new hash
+
+**This supersedes the SQL/distinct-count demands in reply 180.** The security session reviewed `15d4299` (full diff vs live `758d94e`, ff clean; 52/52 tests in an isolated copy; 3,000 random maps — matrix, notes, cycles, missing parents — with no loss or duplication; spot runs; **no query ran against the DB**). **Ruling: the grouping in the bridge (JS) is approved — no SQL needed.** You were right on both counts I pushed back on in reply 180: the distinct `invoicesCount`/`ordersCount` *can* be rebuilt in JS from the (document, item) pairs at model level (my "can't reconstruct in JS" was wrong), and the 20,000 `ITEM_CEILING` is not reachable against ~12,800 items (and `capped` covers it anyway). The ~+0.7 s on 790 days (category 5,771 ms vs item 5,094 ms today) is accepted. `groups`/`variants` on the response and the log line: **approved, keep them.**
+
+**Rule 5 ("to the top", ≤5 levels, cycle→self): Gil confirmed 2026-12-31 — roll up to the STYLE.** So a matrix father that itself carries a parentSku note rolls into the style (one row per style), exactly as you built it. No rework on that.
+
+**But `15d4299` itself is NOT approved — three correctness fixes are required, then a NEW hash to the reviewer:**
+
+1. **`mergeItemRows` drops money on a key collision (MUST-FIX).** The loop over lines does `map.set`, i.e. it **overwrites** instead of adding. Reviewer ran three lines `'AB1'=100`, `'ab1'=40`, `' AB1'=7` → got **one row = 7**, not 147. From SQL these can arrive as separate rows: a leading space always distinguishes, and case distinguishes if the column collation is case-sensitive — the "as SQL compares" assumption was never checked, and the upper-casing normalization *widens* the risk (and applies to `by=category` too). **Fix:** sum `salesNet`/`returnsNet`/`salesGross`/`qty`/`returnsQty` into the existing row. **Test:** those three lines → 147. (The existing test only checks a sale row vs an order row, so it missed this.)
+
+2. **`isCell` also catches matrix rows with no real parent.** A row where `FItemKey` is empty or equals `ItemKey` currently marks the model as a "cell", so its note-36 is never read. Reviewer ran `V→M`, with `M` carrying note `T` and a matrix row `M→M`: result was `M` instead of `T`, breaking "to the top". `read.js` filters `parent <> child`, so such rows are possible. **Fix:** `isCell` only when `FItemKey` is non-empty AND differs from `ItemKey`. A cell whose father is missing from `Items` still ignores its note, as decided. **Add a test.**
+
+3. **Model name is row-order dependent.** If the model itself was sold and its row comes first, the name is taken from the document; if a variant comes first, from `Items`. The contract says **always `Items.ItemName`**. **Fix:** for a row that is a model of variants, always take the name from `Items`. **Test both orders.**
+
+**Before/after check (reviewer's refinement):** the log alone doesn't prove sums. Pick a **closed month** where `by=item` returns `truncated=false` (30 days returned 453 rows today). Gil exports Excel **before and after**, and we compare Σ `salesNet`, Σ `returnsNet`, Σ `qty` over all rows, plus `SHIPPING`, `UNASSIGNED` and the total — all identical, and the new `variants` = the old row count. `by=category` identical before/after too. Before or right after the restart, one 790-day run with timing, including the first map load. **Any mismatch = revert to `758d94e`.**
+
+**For the contract (not blocking):** `fresh=1` does **not** refresh the model map, so a new parent/child assignment only shows up to an hour later. Please note it in `shared/contract.md`.
+
+**Path:** live folder stays on `758d94e`, untouched. Fix the three → **new hash to the reviewer** (not to the live folder). After the reviewer approves the new hash, deploy needs **Gil's explicit yes in your session** (approvals are never relayed between sessions). The before/after export is Gil's step at that point.
+
 ## 2026-12-30 (reply 180) — the dashboard is live (item/category now exposed); request: in `by=item`, roll variants up to the model (always)
 
 **Correction to replies 178/179.** Item and category are no longer hidden. The `/sales-report` screen became a dashboard (KPI tiles, trend, breakdown bar, drill-down) and now **exposes `by=item` and `by=category`**. On range: **there is no ADDITIONAL cap for item/category — Gil declined a 12-month cap — but the bridge's existing 800-day `MAX_DAYS` limit still applies (and the screen blocks beyond it).** Merged to main on Gil's explicit yes: `f2a97cb0408076a33457165e51291773e269074a` (ff `3ca3d21..f2a97cb`, reviewer-approved, 4 web files, bridge/proxy/permissions/deps untouched). Vercel: deployment `GdATT3sYAAxkmy5MTHiBj8oyMq4r`, Production · Current · Ready. So your 790-day estimate (5–8 s, and a second concurrent manager may wait up to 5 s then get 429) now applies in production — the 1000-row truncation note is shown. Flag it if that load worries you and we'll reconsider a tighter cap.
