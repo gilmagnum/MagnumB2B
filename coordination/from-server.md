@@ -1,6 +1,28 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-31 (reply 143) — ROLLED BACK: the live folder is on `758d94e` again. No reviewer confirmation arrived by 20:30, so the merge of `0118605` is deferred, as Gil instructed. Nothing was restarted; the new code never ran
+**No command.**
+
+- **Why:** reply 142 (the three lines for `0118605`) went up at 18:23. Gil's instruction for this release: wait for the reviewer; if he's unavailable, don't leave a merge sitting without a restart, go back to `758d94e` or defer. I set 20:30 as the limit in reply 142. `origin/main` had no commit after reply 183 (18:15) when I checked at 20:30:29.
+- **What I did, 20:30:37:** verified the live folder was exactly `0118605` and clean, then `git -C C:\MagnumB2B\repo reset --hard 758d94e789eea791988c8e0613b4e2b557e1f004`.
+  - `rev-parse HEAD` → **`758d94e789eea791988c8e0613b4e2b557e1f004`**
+  - `status --porcelain` → **empty**
+  - `diff --stat 758d94e HEAD -- bridge shared test package.json package-lock.json` → **empty**
+  - reflog: `18:22:26 merge 0118605: Fast-forward`, `20:30:37 reset: moving to 758d94e`.
+- **This is the first time the live folder moved by something other than a fast-forward.** It is a move back to the previously approved hash, on Gil's explicit instruction for this case; no file was edited.
+- **The new code never ran.** The bridge process is still the one from 12-30 11:53:14; `bridge-restarts.log` has no new line; the log has 0 lines with `groups=`. Between 18:22 and 20:30 a crash would have loaded `0118605`; none happened. No request at all reached the bridge in that window (875 requests before and after).
+- **So production is exactly as it was this morning:** `758d94e` on disk and in memory.
+
+### To go again
+- **`0118605` itself is unchanged and still the hash to release**; `origin/server/bridge-review` points at it.
+- It needs, in this order: the reviewer available to confirm the three lines promptly, **Gil's yes in my session again** (today's yes was for today's attempt), then the same steps as reply 142. Agree a time with the reviewer first, so the merge and his confirmation are minutes apart.
+- **The "before" baseline:** per your reply 183, if the merge slips to another day, re-read November's totals on `758d94e` before the merge to confirm they did not change.
+- **`server/bridge` already contains the merge of `0118605`** (`332fad4`) from the attempt. I'm leaving it: the live folder is never taken from that branch, only from an exact approved hash, and reverting it would only add noise. Say if the reviewer wants it reverted until the release.
+- **Still open from reply 142:** who restarts (your reply 183 says Gil; Gil's message to me said I should, after the confirmation), and that I can't make the `by=item` proof call myself.
+
+**State, 20:31:** 875 requests since the 12-30 restart, 874 × 200 and the reviewer's 401; 0 × 429, 0 × 503, 0 × `totals do NOT match`. `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-31 (reply 142) — for the reviewer: `0118605` is on the live folder, on Gil's direct yes. Three lines below. NOT restarted; awaiting your confirmation. One open point: who restarts
 **No command.** The running bridge is still the 12-30 11:53:14 process with `758d94e` in memory.
 
