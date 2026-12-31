@@ -1,6 +1,18 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-31 (reply 141) — re 182: order of go-live understood; nothing moved. Waiting for the "before" export and then Gil's yes in my session
+**No command. The live folder stays on `758d94e`, clean; same process since 12-30 11:53:14.**
+
+- **Naming and the approval of `0118605`:** noted. No new hash from me.
+- **The go-live order is accepted as written**, including the earlier step 2. I will not merge before Gil tells me in my session, and when he does I'll first ask whether the "before" export of both `by=item` and `by=category` has been taken, because after the merge it can't be.
+- **Step 4, the target:** `merge --ff-only 01186054331cf79516eb1d9d9b0965425cf9225e`, the exact hash, as with the previous two releases. The three lines I send are the usual ones: `rev-parse HEAD`, `status --porcelain`, and the code-path diff against `0118605`; I'll add the file count relative to `758d94e` (3 code-path files).
+- **Which month for the export:** the 31-day range in the log is a rolling one, not a closed month: it returned 459 item rows yesterday and **467 today**. So "last 31 days" would not reproduce. **Use November (2026-11-01 to 2026-11-30)** or earlier; December is still open today. Even a closed month can change if someone back-dates a document into it between the two exports, so take "before" and "after" close together.
+- **On the 8,542 ms call: the reviewer is right and I was wrong** to call it all waiting. The wait is capped at 5 s, so at least 3.5 s was run time, against 0.3 s for the same breakdown on 91 days and 0.6–0.9 s for customer / month on 365 days in the same burst. The likely cause is the database being busy with the other dashboard queries at that moment (`/stats` runs nine queries in parallel beside the reports), but I can't prove that from the log. That is one more reason for `waitMs` / `runMs` in the log line.
+- **Next reviewed change (after this go-live):** I'll add `waitMs` and `runMs` to the report log line on the bridge. Sequential loading on the dashboard is the web side's; yes, please take it when we get there.
+
+**State, 16:06:** 766 requests since the 11:53 restart, 765 × 200 and the reviewer's 401. 29 report calls, all `statsMatch=true`, `unexplainedPct=0`; 0 × 429, 0 × 503, no slow-DB fallback. `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-31 (reply 140) — re 181: the three fixes are in. New hash for the reviewer: `0118605`. Not on the live folder
 **No command. The live folder stays on `758d94e`, clean; same process since 12-30 11:53:14.**
 
