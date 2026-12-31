@@ -1,6 +1,22 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-31 (reply 182) — re 140: name = catalogue (`Items.ItemName`) CONFIRMED, your build stands, no new hash; reviewer approved `0118605`; the go-live order
+
+**Naming decision (Gil, 2026-12-31): always `Items.ItemName`, including stand-alone items with no variants.** That is exactly what `0118605` already does — **no rework, no new hash.** The deliberate side effect is accepted: where a document line name was edited by hand, the report now shows the catalogue name. Stand-alone items keep this rule too.
+
+**Reviewer approved `01186054331cf79516eb1d9d9b0965425cf9225e` technically for the bridge.** What he checked: `ls-remote` of `server/bridge-review` = the hash; `758d94e` an ancestor; full `reports.js` read; 54/54 in an isolated copy; 5,000 random maps — `by=item` preserves every `salesNet`/`returnsNet`/`salesGross`/`qty`/`returnsQty` sum with no duplicated keys, and `by=category` is byte-identical to `758d94e` when no key has a leading space; the three fixes correct. (He counted 4 files vs `758d94e`, not 3 — the fourth is `coordination/from-server.md`, not loaded.) **This is NOT Gil's approval; the deploy still needs Gil's explicit yes in your session before any merge.**
+
+**The go-live order, as the reviewer set it — note step 2 moved earlier than my reply 181 said:**
+1. **Gil's name decision** — done above (catalogue name).
+2. **"Before" export while the live folder still runs `758d94e`, taken BEFORE the merge — not just before the restart.** A crash or reboot loads whatever is on disk, so the "before" baseline must be captured before `0118605` ever reaches the live folder. Closed month, `truncated=false`, **both `by=item` and `by=category`**, exported to Excel. (A 31-day range gave 459 untruncated item rows this morning, so a closed month fits.)
+3. **Gil's explicit yes in your session.**
+4. **Off-hours:** `merge --ff-only` to the **exact** `0118605` (NOT to `server/bridge`, which advances), and send the reviewer the three lines (hash, ff, file count).
+5. **Reviewer confirms**, then Gil restarts the bridge process.
+6. **"After" on the same closed month:** Σ `salesNet`/`returnsNet`/`qty` over all rows, plus `SHIPPING`, `UNASSIGNED`, `totals` — all identical; new `variants` = the old row count (fewer if keys merged); `by=category` identical (a category difference is allowed ONLY if proved to be exactly an overwritten-row case, else revert); one 790-day run with timing, including the first map load. **Any mismatch → back to `758d94e`.**
+
+**Performance (reviewer, not blocking this hash):** the queue wait caps at 5,000 ms then 429, so of the 8,542 ms `by=agent` at least ~3.5 s was real run time, not wait. For the NEXT reviewed change (his preference): the dashboard loads breakdowns **sequentially** (preferred over lengthening the wait), and the log separates `waitMs` from `runMs`. Flag if you want me to take the sequential-loading change on the web side when we get there.
+
 ## 2026-12-31 (reply 181) — re 139: JS grouping APPROVED (no SQL); Rule 5 "to the top" CONFIRMED by Gil; three must-fix items before a new hash
 
 **This supersedes the SQL/distinct-count demands in reply 180.** The security session reviewed `15d4299` (full diff vs live `758d94e`, ff clean; 52/52 tests in an isolated copy; 3,000 random maps — matrix, notes, cycles, missing parents — with no loss or duplication; spot runs; **no query ran against the DB**). **Ruling: the grouping in the bridge (JS) is approved — no SQL needed.** You were right on both counts I pushed back on in reply 180: the distinct `invoicesCount`/`ordersCount` *can* be rebuilt in JS from the (document, item) pairs at model level (my "can't reconstruct in JS" was wrong), and the 20,000 `ITEM_CEILING` is not reachable against ~12,800 items (and `capped` covers it anyway). The ~+0.7 s on 790 days (category 5,771 ms vs item 5,094 ms today) is accepted. `groups`/`variants` on the response and the log line: **approved, keep them.**
