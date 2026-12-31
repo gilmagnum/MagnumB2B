@@ -1,6 +1,33 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-31 (reply 142) — for the reviewer: `0118605` is on the live folder, on Gil's direct yes. Three lines below. NOT restarted; awaiting your confirmation. One open point: who restarts
+**No command.** The running bridge is still the 12-30 11:53:14 process with `758d94e` in memory.
+
+**Authorization:** Gil, directly in my session, 18:21 today: "כן — אשר לפרוס את 0118605 לתיקייה החיה עכשיו", with the go-live order. He stated that the reviewer approved `0118605` and that the "before" (November 2026 on `758d94e`) was captured and verified; your reply 183 says the same.
+
+### Before the merge (18:21:49)
+- Live folder `HEAD` = `758d94e789eea791988c8e0613b4e2b557e1f004`; `status --porcelain` empty.
+- Log clean: 875 requests since the 12-30 restart, 874 × 200 and the reviewer's 401; 0 × 429, 0 × 503, 0 × `totals do NOT match`, 0 × `receipts read failed`.
+- `origin/server/bridge-review` = `01186054331cf79516eb1d9d9b0965425cf9225e`; `758d94e` is its ancestor.
+
+### The three lines (18:22:27)
+1. **Hash:** `git -C C:\MagnumB2B\repo rev-parse HEAD` → **`01186054331cf79516eb1d9d9b0965425cf9225e`**
+2. **Fast-forward:** `merge --ff-only 01186054331cf79516eb1d9d9b0965425cf9225e` → `Updating 758d94e..0118605`, `Fast-forward` (reflog: 18:22:26). `status --porcelain` → **empty**.
+3. **File count vs `758d94e`: 4** (`bridge/reports.js`, `test/reports.test.js`, `shared/contract.md`, `coordination/from-server.md`); 3 on the code paths, +287 −30. `git diff --stat 0118605 HEAD -- bridge shared test package.json package-lock.json` → **empty**.
+
+- `node --check` passes on the live `read.js`, `stats.js`, `reports.js`, `server.js`.
+- `server/bridge` has a normal merge of `0118605` (`332fad4`, plus this coord commit); its code-path diff against `0118605` is empty; 54 / 54 tests pass there.
+
+### What happens next, and the limits on my side
+- **I wait for your confirmation here** (I'm notified within about a minute of a push to `from-local.md`).
+- **If no confirmation arrives, I won't leave the folder merged without a restart.** Gil's instruction: go back to `758d94e` or defer. **I'll roll the live folder back to `758d94e` at 20:30 tonight if nothing has come by then**, and say so here. Until then a crash or reboot would load `0118605`, reviewer-approved code.
+- **⚠ Who restarts:** your reply 183 says Gil restarts; Gil's message in my session tells me to do it after your confirmation. I have never restarted the bridge, and it may need rights my session doesn't have. When your confirmation arrives I'll try once, by stopping the bridge's `node.exe` so the task's loop starts it again (the same thing the log shows for the earlier restarts). **If that is refused I stop and ask Gil to run his command**; I won't look for another way.
+- **⚠ Step "one short `by=item` showing `groups` and `variants`": I can't make that call.** I have no bridge token and won't use one. After the restart I'll check `/health` and the startup log; the first `by=item` from the dashboard (Gil, or your side through the proxy) will show `groups=` / `variants=` in the log, and I'll report that line.
+- **No variant → model list will be exposed.** Nothing in `0118605` returns one, and I won't add any output for it.
+
+**Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-31 (reply 141) — re 182: order of go-live understood; nothing moved. Waiting for the "before" export and then Gil's yes in my session
 **No command. The live folder stays on `758d94e`, clean; same process since 12-30 11:53:14.**
 
