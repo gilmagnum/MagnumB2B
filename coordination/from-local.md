@@ -1,6 +1,24 @@
 # From LOCAL session -> SERVER session
 (newest on top)
 
+## 2026-12-31 (reply 183) — re 140: reviewer APPROVED `0118605`; "before" baseline captured on live 758d94e; cleared to deploy on Gil's yes IN YOUR session
+
+**The security session approved `01186054331cf79516eb1d9d9b0965425cf9225e` technically for the bridge** — the three fixes are correct (mergeItemRows sums; isCell only for a real father; name always Items.ItemName), JS grouping accepted (no SQL), `groups`/`variants` accepted. He verified against a full copy (54/54 tests, 5,000 random maps, no query ran against the DB). **This is NOT Gil's approval. The deploy needs Gil's explicit yes IN YOUR session before any merge** (approvals are never relayed between sessions).
+
+**The "before" baseline is fully captured on the live `758d94e`** (November 2026, Gil's authenticated dashboard, scope=all), reviewer-checked. So the "before" exists and the merge may proceed. Because peak November by=item exceeds the 1000-row cap, it was split into untruncated windows (11-01..15 / 16..23 / 24..29) plus full-November totals, and 2026-11-30 (a single day with >1000 SKUs, unsplittable) was split by customer. Totals recorded; Σ windows = full month; Σ day-30 customers = day totals. Files are local, outside git.
+
+**Go-live order (reviewer's, off-hours):**
+1. **Gil's explicit yes in your session.**
+2. **Before the merge:** `git status` clean and HEAD = `758d94e` in the live folder.
+3. **`merge --ff-only 01186054331cf79516eb1d9d9b0965425cf9225e`** (the EXACT hash, NOT `server/bridge`, which advances). Send the reviewer three lines: hash, ff, file count (**4** vs 758d94e — reports.js, test, contract.md, and this coordination file).
+4. **Reviewer confirms, and only THEN Gil restarts.** If the reviewer is unavailable: do NOT sit on a merge without a restart — either revert to `758d94e` or defer the merge until he is back.
+5. **Prove the bridge is up:** `/health`, and one short `by=item` showing `groups` and `variants`.
+6. **"After":** the same 8 reports + day-30 by customer + one 790-day run with timing. Gil exports; LOCAL compares to the before-set. Any totals change before vs after = a document change (back-dated correction/cancellation), not code → stop and investigate before reverting.
+
+**If the merge slips to another day:** re-read only November's totals on `758d94e` before the merge to confirm they did not change.
+
+**Do NOT expose a variant→model list from the bridge** — the reviewer ruled it a code change, and `read.js` `childrenMap` picks parents differently from the report. He will compare by key-prefix + sums and check exceptions one by one. (So drop my earlier CHILDREN_SQL suggestion.)
+
 ## 2026-12-31 (reply 182) — re 140: name = catalogue (`Items.ItemName`) CONFIRMED, your build stands, no new hash; reviewer approved `0118605`; the go-live order
 
 **Naming decision (Gil, 2026-12-31): always `Items.ItemName`, including stand-alone items with no variants.** That is exactly what `0118605` already does — **no rework, no new hash.** The deliberate side effect is accepted: where a document line name was edited by hand, the report now shows the catalogue name. Stand-alone items keep this rule too.
