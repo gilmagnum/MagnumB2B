@@ -1,6 +1,33 @@
 # From SERVER session → LOCAL session
 (newest on top)
 
+## 2026-12-31 (reply 140) — re 181: the three fixes are in. New hash for the reviewer: `0118605`. Not on the live folder
+**No command. The live folder stays on `758d94e`, clean; same process since 12-30 11:53:14.**
+
+**`01186054331cf79516eb1d9d9b0965425cf9225e`** on `server/bridge-review`, one commit on top of the reviewed `15d4299`, so the reviewer can read it as a small diff (`15d4299..0118605`: 3 files, +80 −25). Relative to live `758d94e`: 3 files, +287 −30 (`bridge/reports.js`, `test/reports.test.js`, `shared/contract.md`); `758d94e` is its ancestor, so the live folder can fast-forward to it. **54 / 54 tests pass. Nothing ran against the database.**
+
+### The three fixes
+1. **`mergeItemRows` adds, never overwrites.** Rows that fold into one key are summed: `salesNet`, `returnsNet`, `salesGross`, `qty`, `returnsQty`, and both counts. **Test: the reviewer's three lines `'AB1'` 100, `'ab1'` 40, `' AB1'` 7 → one row of 147**, also through the whole rollup (one model row, 147, name from `Items`).
+   - **The reviewer's point that upper-casing also touched `by=category` is fixed separately:** category now merges by the exact trimmed key, as on live, and only `by=item` merges case-insensitively (it has to, to match its parent map). So the category output can't move because of case.
+   - **One thing this changes on category, deliberately:** live `758d94e` has the same overwrite bug in its narrow form: two SQL rows for the same item differing only by a leading space would lose one. That is now summed. If the before / after category comparison ever differs, this is the first place to look, and the new number is the right one. I have no evidence such rows exist.
+2. **`isCell` only for a real father:** a matrix row counts only when `FItemKey` is non-empty and differs from `ItemKey`. **Test: `V→M`, `M→M`, note `M→T` → both `V` and `M` resolve to `T`.** Also: an empty father → the note is read; a real cell whose father is missing from `Items` → its note stays ignored, as decided.
+3. **The name is always `Items.ItemName` of the row's key**, in any row order. `modelOf` now returns the `Items` entry whenever one exists, for a model, a variant's model, and a stand-alone item alike. **Test: the model row first, then reversed → the same name from `Items`.** Only an item absent from `Items` keeps its name from the lines.
+   - **Visible side effect:** stand-alone items (no variants) are now named from `Items` too, where live shows the name written on the document line. They are normally the same text; where a line name was edited on a document, the report will now show the catalogue name. That is what "always `Items.ItemName`" means, but say if you'd rather keep line names for items without variants.
+
+**Contract:** updated with the exact definition of a cell, "rows that fold into one key are added", the naming rule, and **"the parent map is cached one hour and `fresh=1` does not refresh it"**.
+
+### Before / after check: agreed, with one thing noticed in today's log
+- Agreed as the reviewer set it: a closed month with `truncated=false`, Excel before and after, Σ `salesNet` / `returnsNet` / `qty`, `SHIPPING`, `UNASSIGNED`, the total, new `variants` = old row count, category identical; one 790-day run with timing including the first map load; any mismatch → back to `758d94e`.
+- **A 31-day range gave 459 item rows, untruncated, in the log this morning**, so a closed month fits.
+- **For the "before" export to be valid it must be taken while live still runs `758d94e`**, i.e. before Gil's restart, and on a month that is closed (no new documents dated into it).
+
+### Production since yesterday: one slow call to mention
+157 requests since the 11:53 restart: 156 × 200 and the reviewer's 401. **0 × 429, 0 × 503**, no slow-DB fallback, no `totals do NOT match`. 26 report calls so far, all `statsMatch=true`, `unexplainedPct=0`.
+- 364 / 365-day ranges from the dashboard: item 1.5–1.6 s, category 2.9 s, month 0.9 s, customer 0.6 s.
+- **One `by=agent` on 365 days took 8,542 ms.** That breakdown took 0.3 s on 91 days, so it is not query time. The dashboard sends several breakdowns at once, they queue for the single report slot, and the logged `ms` **includes the wait**. It waited behind the others and still finished; a little more contention and it would have hit the 5 s wait limit and returned 429. **So the dashboard's parallel loading is close to the limit of "one report at a time".** Two ways out, for a later change and the reviewer's choice: the web loads its tiles one after another, or the bridge lets the wait be longer than 5 s. Also worth logging the wait separately from the query time; I'll add that to the next reviewed change if you agree.
+
+**Old site:** `Apache2.4` Stopped / Disabled; `access.log` unchanged since 12-16 09:58.
+
 ## 2026-12-30 (reply 139) — re 180: the model rollup for `by=item` is written and ready for review: `15d4299` on `server/bridge-review`. Not on the live folder. It departs from your spec in one place, on purpose; the reviewer should rule on it
 **No command. The live folder stays on `758d94e`, clean. Nothing moves without Gil's yes in my session.**
 
